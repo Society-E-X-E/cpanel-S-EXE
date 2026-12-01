@@ -1,7 +1,19 @@
 const SOCIAL_LINKS = [
-  { label: "GitHub", href: "https://github.com/Society-E-X-E", icon: "fa-github" },
-  { label: "LinkedIn", href: "https://www.linkedin.com/in/ahidroidev", icon: "fa-linkedin" },
-  { label: "Facebook", href: "https://www.facebook.com/societyexe", icon: "fa-facebook" },
+  {
+    label: "GitHub",
+    href: "https://github.com/Society-E-X-E",
+    icon: "fa-github",
+  },
+  {
+    label: "LinkedIn",
+    href: "https://www.linkedin.com/in/ahidroidev",
+    icon: "fa-linkedin",
+  },
+  {
+    label: "Facebook",
+    href: "https://www.facebook.com/societyexe",
+    icon: "fa-facebook",
+  },
 ];
 
 export default function Footer() {
@@ -10,10 +22,17 @@ export default function Footer() {
       <div className="footer-inner">
         <div className="footer-brand">
           <a href="/dashboard" className="footer-brand-lockup">
-            <img src="/assets/images/wordmark/logo-wordmark-for-dark-backgrounds.svg" alt="Society . E X E" width="204" height="35" />
+            <img
+              src="/assets/images/wordmark/logo-wordmark-for-dark-backgrounds.svg"
+              alt="Society . E X E"
+              width="204"
+              height="35"
+            />
           </a>
-          <p>© {new Date().getFullYear()} Society . E X E ·</p>
-          <p className="footer-tagline">Secure by Design. Verifiable Trust.</p>
+          <p>© {new Date().getFullYear()} Society . E X E </p>
+          <p className="footer-tagline">
+            Secure by Design. · Verifiable Trust.
+          </p>
         </div>
         <address className="footer-contact-links">
           <a href="mailto:Info@society-exe.site">
@@ -30,7 +49,12 @@ export default function Footer() {
             <ul className="footer-social-links">
               {SOCIAL_LINKS.map(({ label, href, icon }) => (
                 <li key={label}>
-                  <a href={href} target="_blank" rel="noopener noreferrer" aria-label={label}>
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={label}
+                  >
                     <i className={`fa-brands ${icon}`} aria-hidden="true" />
                   </a>
                 </li>
@@ -38,8 +62,8 @@ export default function Footer() {
             </ul>
           </nav>
           <nav aria-label="Información legal" className="footer-legal-links">
-            <a href="/terms">Términos</a>
-            <a href="/privacy">Privacidad</a>
+            <a href="/terms">Términos · </a>
+            <a href="/privacy">Privacidad ·</a>
           </nav>
         </div>
       </div>
