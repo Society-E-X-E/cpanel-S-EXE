@@ -33,4 +33,21 @@ describe("team role permissions", () => {
     expect(normalizeRole("not-a-role")).toBe("moderator");
     expect(canManageUsers("moderator")).toBe(false);
   });
+
+  it("allows the basic CTO to manage lower ranks but not CTO ranks", () => {
+    expect(canCreateRole("cto", "ceo")).toBe(true);
+    expect(canCreateRole("cto", "cto")).toBe(false);
+    expect(canChangeRole("cto", "ceo", "admin")).toBe(true);
+    expect(canChangeRole("cto", "moderator", "ceo")).toBe(true);
+    expect(canChangeRole("cto", "owner", "admin")).toBe(false);
+    expect(canChangeRole("cto", "moderator", "cto", true)).toBe(false);
+    expect(canDeleteUser("cto", "owner")).toBe(false);
+    expect(canDeleteUser("cto", "ceo")).toBe(true);
+  });
+
+  it("only lets the full-access CTO assign the reserved CTO account", () => {
+    expect(canChangeRole("owner", "ceo", "cto", true)).toBe(true);
+    expect(canChangeRole("owner", "ceo", "cto", false)).toBe(false);
+    expect(canDeleteUser("owner", "cto")).toBe(true);
+  });
 });

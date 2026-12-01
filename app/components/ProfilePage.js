@@ -49,12 +49,17 @@ export default function ProfilePage() {
   }, []);
 
   useEffect(() => {
+    const editProfile = new URL(window.location.href).searchParams.get("edit") === "1";
     setMessage(oauthMessage());
     Promise.all([
       fetch("/api/admin/profile").then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.message || "No se pudo cargar el perfil.");
         setProfile(data.user);
+        if (editProfile) {
+          setDraftProfile({ ...data.user });
+          setEditing(true);
+        }
       }),
       loadSocialAccounts(),
     ]).catch((error) => setMessage(error.message));

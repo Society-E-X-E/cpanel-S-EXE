@@ -132,7 +132,7 @@ export default function TeamPage() {
                   {loading ? <p className="empty-state">Cargando equipo...</p> : (
                     <div className="team-list">
                       {users.map((member) => {
-                        const changeableRoles = ROLES.filter((role) => canChangeRole(actor.role, member.role, role));
+                        const changeableRoles = ROLES.filter((role) => canChangeRole(actor.role, member.role, role, member.ctoEligible));
                         const removable = canDeleteUser(actor.role, member.role, actor.id === member.id);
                         return (
                           <article className={`team-row${canManage ? "" : " team-row-viewer"}`} key={member.id}>
@@ -190,7 +190,7 @@ export default function TeamPage() {
                     </select>
                   </div>
                   <p className="helper-text">
-                    {actor.role === "admin" ? "Como administrador, solo puedes añadir moderadores." : "Owner y CEO pueden crear administradores o moderadores; solo Owner puede asignar el rol CEO."}
+                    {actor.role === "admin" ? "Como administrador, solo puedes añadir moderadores." : "CTO y CEO pueden crear administradores o moderadores; solo CTO puede asignar el rol CEO."}
                   </p>
                   <button className="button-primary" type="submit" disabled={saving || !allowedRoles.length}>
                     {saving ? "Creando..." : "Crear cuenta"}

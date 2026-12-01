@@ -14,8 +14,11 @@
     "postinstall": "node scripts/apply-dev-patches.cjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1181.0",
     "@aws-sdk/client-secrets-manager": "^3.1152.0",
     "@aws-sdk/client-sesv2": "^3.1152.0",
+    "@aws-sdk/s3-presigned-post": "^3.1181.0",
+    "@aws-sdk/s3-request-presigner": "^3.1181.0",
     "@neondatabase/serverless": "^1.2.0",
     "@vercel/analytics": "^2.0.1",
     "@vercel/oidc-aws-credentials-provider": "^3.3.17",

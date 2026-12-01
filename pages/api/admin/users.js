@@ -20,7 +20,9 @@ function validName(name) {
 async function getTarget(id) {
   const numericId = Number(id);
   if (!Number.isSafeInteger(numericId) || numericId < 1) return null;
-  const { rows } = await db.query("SELECT id, username, role FROM staff_users WHERE id = $1", [numericId]);
+  const { rows } = await db.query(`SELECT id, username, role,
+    EXISTS (SELECT 1 FROM cto_basic_assignment WHERE user_id = staff_users.id) AS cto_eligible
+    FROM staff_users WHERE id = $1`, [numericId]);
   return rows[0] || null;
 }
 
@@ -29,6 +31,7 @@ function publicTeamMember(user) {
     id: user.id,
     username: user.username,
     role: user.role,
+    ctoEligible: Boolean(user.cto_eligible),
     firstName: user.first_name || "",
     lastName: user.last_name || "",
     email: user.email || "",
@@ -54,6 +57,7 @@ export default async function handler(req, res) {
   if (req.method === "GET") {
     const { rows } = await db.query(`
       SELECT id, username, role, email, first_name, last_name, phone, bio, email_verified_at,
+        EXISTS (SELECT 1 FROM cto_basic_assignment WHERE user_id = staff_users.id) AS cto_eligible,
         (SELECT avatar_url FROM oauth_links WHERE user_id = staff_users.id AND provider = 'google') AS google_avatar_url,
         (SELECT COALESCE(json_agg(json_build_object(
           'provider', provider,
@@ -85,7 +89,8 @@ export default async function handler(req, res) {
     try {
       const { rows } = await db.query(`
         INSERT INTO staff_users (username, first_name, last_name, password_hash, role, email, must_change_password, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)
+        SELECT $1, $2, $3, $4, $5, $6, TRUE, $7
+        WHERE EXISTS (SELECT 1 FROM staff_users WHERE id = $8 AND role = $9)
         RETURNING id, username, role, email,
           (SELECT avatar_url FROM oauth_links WHERE user_id = staff_users.id AND provider = 'google') AS google_avatar_url,
           created_at
@@ -97,7 +102,10 @@ export default async function handler(req, res) {
         role,
         email.trim(),
         new Date().toISOString(),
+        actor.id,
+        actor.role,
       ]);
+      if (!rows.length) return res.status(409).json({ status: "error", message: "Tus permisos cambiaron; vuelve a intentarlo." });
       return res.status(201).json({ status: "ok", user: publicTeamMember(rows[0]) });
     } catch (error) {
       if (error.code === "23505") {
@@ -116,16 +124,25 @@ export default async function handler(req, res) {
     if (!ROLES.includes(role)) {
       return res.status(400).json({ status: "error", message: "Rol no válido." });
     }
-    if (!canChangeRole(actor.role, target.role, role)) {
+    if (!canChangeRole(actor.role, target.role, role, target.cto_eligible)) {
       return res.status(403).json({ status: "error", message: "No puedes cambiar ese rol." });
     }
-    await db.query("UPDATE staff_users SET role = $1 WHERE id = $2", [role, target.id]);
+    const updated = await db.query(
+      `UPDATE staff_users SET role = $1 WHERE id = $2 AND role = $3
+        AND EXISTS (SELECT 1 FROM staff_users AS actor WHERE actor.id = $4 AND actor.role = $5)
+        RETURNING id`,
+      [role, target.id, target.role, actor.id, actor.role],
+    );
+    if (!updated.rows.length) return res.status(409).json({ status: "error", message: "El rol cambió; actualiza el equipo e inténtalo de nuevo." });
     return res.status(200).json({ status: "ok" });
   }
 
   if (!canDeleteUser(actor.role, target.role, actor.id === target.id)) {
     return res.status(403).json({ status: "error", message: "No puedes eliminar esa cuenta." });
   }
-  await db.query("DELETE FROM staff_users WHERE id = $1", [target.id]);
+  const deleted = await db.query(`DELETE FROM staff_users WHERE id = $1 AND role = $2
+    AND EXISTS (SELECT 1 FROM staff_users AS actor WHERE actor.id = $3 AND actor.role = $4)
+    RETURNING id`, [target.id, target.role, actor.id, actor.role]);
+  if (!deleted.rows.length) return res.status(409).json({ status: "error", message: "El rol cambió; actualiza el equipo e inténtalo de nuevo." });
   return res.status(200).json({ status: "ok" });
 }
