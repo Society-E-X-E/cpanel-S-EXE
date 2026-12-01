@@ -19,6 +19,7 @@ coverage/
 *.pem
 *.key
 *.crt
+verificacion-s3-dashboard.txt
 
 # Logs
 npm-debug.log*
