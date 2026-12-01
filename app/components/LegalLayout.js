@@ -9,8 +9,7 @@ export default function LegalLayout({ title, description, currentPage, children 
       <header className="legal-header">
         <div className="legal-header-inner">
           <a className="legal-brand" href="/" aria-label="Society . E X E, inicio">
-            <span className="footer-brand-mark">. E X E</span>
-            <span>Society . E X E</span>
+            <img src="/assets/images/wordmark/logo-wordmark-for-dark-backgrounds.svg" alt="" width="180" height="31" />
           </a>
           <a className="legal-back" href="/">
             Volver al acceso

@@ -5,6 +5,14 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 export const metadata = {
   title: "Society . E X E | Dashboard",
   description: "Panel privado de Society . E X E.",
+  icons: {
+    icon: [
+      { url: "/assets/icon/favicon.ico" },
+      { url: "/assets/icon/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/assets/icon/favicon-192x192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/assets/icon/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export default function RootLayout({ children }) {
