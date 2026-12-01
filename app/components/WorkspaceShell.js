@@ -71,18 +71,17 @@ export default function WorkspaceShell({ children }) {
 
   const navItems = [
     { href: "/dashboard", label: "Dashboard", icon: "fa-solid fa-chart-pie" },
-    { href: "/profile", label: "Mi perfil", icon: "fa-regular fa-user" },
-    { href: "/team", label: "Equipo", icon: "fa-solid fa-users" },
   ];
+  const pageLabels = { "/profile": "Mi perfil", "/team": "Equipo" };
 
   return (
     <div className="workspace">
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <div className="brand-lockup">
-            <span className="brand-mark">.EXE</span>
-            <span className="brand-name">Society . E X E</span>
-          </div>
+          <Link href="/dashboard" aria-label="Society . E X E: dashboard">
+            <img className="sidebar-wordmark" src="/assets/images/wordmark/logo-wordmark-for-dark-backgrounds.svg" alt="" />
+            <img className="sidebar-isotipo" src="/assets/images/isotipo/logo-mark-transparent-light-ink.svg" alt="" />
+          </Link>
         </div>
         <nav className="sidebar-nav" aria-label="Navegación principal">
           <p className="sidebar-label">Workspace</p>
@@ -106,6 +105,21 @@ export default function WorkspaceShell({ children }) {
               <span>{ROLE_LABELS[user.role]}</span>
             </div>
           </div>
+          <details className="settings-menu">
+            <summary className="button-secondary settings-toggle" aria-label="Configuración">
+              <i className="fa-solid fa-gear" aria-hidden="true" />
+              <span>Configuración</span>
+            </summary>
+            <div className="settings-popover">
+              <div className="settings-user">
+                <strong>{user.username}</strong>
+                <span>{ROLE_LABELS[user.role]}</span>
+              </div>
+              <a href="/profile">Ver mi perfil</a>
+              <a href="/profile?edit=1">Ajustes del perfil</a>
+              <Link href="/team">Ajustes del equipo</Link>
+            </div>
+          </details>
           <button className="button-secondary logout-button" type="button" onClick={logout} aria-label="Cerrar sesión">
             <i className="fa-solid fa-arrow-right-from-bracket" aria-hidden="true" />
             <span>Cerrar sesión</span>
@@ -114,7 +128,7 @@ export default function WorkspaceShell({ children }) {
       </aside>
       <div className="workspace-main">
         <header className="topbar">
-          <span className="topbar-crumb">Society . E X E <span aria-hidden="true">/</span> {navItems.find((item) => item.href === pathname)?.label || "Workspace"}</span>
+          <span className="topbar-crumb">Society . E X E <span aria-hidden="true">/</span> {navItems.find((item) => item.href === pathname)?.label || pageLabels[pathname] || (pathname.startsWith("/projects/") ? "Proyecto" : "Workspace")}</span>
           <span className="topbar-user">{ROLE_LABELS[user.role]}</span>
         </header>
         <main className="content">{typeof children === "function" ? children(user) : children}</main>

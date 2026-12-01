@@ -77,4 +77,39 @@ describe("team account management authorization", () => {
     expect(res.body.user.role).toBe("moderator");
     expect(mockQuery.mock.calls[0][0]).toContain("must_change_password");
   });
+
+  it("rejects a basic CTO assigning CTO even to the eligible account", async () => {
+    getCurrentUser.mockReturnValue({ id: 2, role: "cto" });
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 3, role: "moderator", cto_eligible: true }] });
+    const res = createMockRes();
+    await handler(createMockReq({ method: "PATCH", body: { id: 3, role: "cto" } }), res);
+    expect(res.statusCode).toBe(403);
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects assigning CTO to an unreserved account", async () => {
+    getCurrentUser.mockReturnValue({ id: 1, role: "owner" });
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 3, role: "ceo", cto_eligible: false }] });
+    const res = createMockRes();
+    await handler(createMockReq({ method: "PATCH", body: { id: 3, role: "cto" } }), res);
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("allows the full-access CTO to restore CTO to the reserved account", async () => {
+    getCurrentUser.mockReturnValue({ id: 1, role: "owner" });
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 2, role: "ceo", cto_eligible: true }] });
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 2 }] });
+    const res = createMockRes();
+    await handler(createMockReq({ method: "PATCH", body: { id: 2, role: "cto" } }), res);
+    expect(res.statusCode).toBe(200);
+  });
+
+  it("reports a conflict if permissions or the target role changed", async () => {
+    getCurrentUser.mockReturnValue({ id: 2, role: "cto" });
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 3, role: "ceo" }] });
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+    const res = createMockRes();
+    await handler(createMockReq({ method: "PATCH", body: { id: 3, role: "admin" } }), res);
+    expect(res.statusCode).toBe(409);
+  });
 });

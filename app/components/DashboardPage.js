@@ -1,87 +1,96 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { canCreateProjects } from "../../lib/panelAuth";
 import WorkspaceShell from "./WorkspaceShell";
 
-const metrics = [
-  { label: "Visitas del sitio", icon: "fa-solid fa-arrow-trend-up" },
-  { label: "Visitantes únicos", icon: "fa-regular fa-eye" },
-  { label: "Sesiones activas", icon: "fa-solid fa-wave-square" },
-  { label: "Disponibilidad", icon: "fa-solid fa-heart-pulse" },
-];
+function DashboardContent({ user }) {
+  const [projects, setProjects] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState("");
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [saving, setSaving] = useState(false);
 
-export default function DashboardPage() {
+  const loadProjects = useCallback(async () => {
+    const response = await fetch("/api/admin/projects");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || "No se pudieron cargar los proyectos.");
+    setProjects(data.projects);
+  }, []);
+
+  useEffect(() => {
+    loadProjects().catch((error) => setMessage(error.message)).finally(() => setLoading(false));
+  }, [loadProjects]);
+
+  async function createProject(event) {
+    event.preventDefault();
+    setSaving(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create", name, description }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "No se pudo crear el proyecto.");
+      setName("");
+      setDescription("");
+      await loadProjects();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <WorkspaceShell>
-      {(user) => (
-        <>
-          <section className="page-heading">
-            <div>
-              <span className="eyebrow">Vista general</span>
-              <h1>Hola, {user.username}</h1>
-              <p>El estado de Society . E X E y sus proyectos en un solo lugar.</p>
-            </div>
-          </section>
-
-          <div className="metric-grid" aria-label="Analítica del sitio">
-            {metrics.map((metric) => (
-              <article className="metric-card" key={metric.label}>
-                <div className="metric-top">
-                  <span>{metric.label}</span>
-                  <span className="metric-icon"><i className={metric.icon} aria-hidden="true" /></span>
+    <>
+      <section className="page-heading">
+        <div>
+          <span className="eyebrow">Espacio de trabajo</span>
+          <h1>Hola, {user.username}</h1>
+          <p>Colabora en los proyectos a los que tienes acceso.</p>
+        </div>
+      </section>
+      <section>
+        <div className="section-heading">
+          <h2>Proyectos</h2>
+          {!loading && <span>{projects.length} espacios</span>}
+        </div>
+        {message && <p className="form-message" role="alert">{message}</p>}
+        {loading ? <p className="empty-state">Cargando proyectos...</p> : projects.length ? (
+          <div className="project-grid">
+            {projects.map((project) => (
+              <Link className="project-card project-card-link" href={`/projects/${project.id}`} key={project.id}>
+                <div className="project-head">
+                  <span className="project-logo">{project.system_key === "society-otp-x" ? "S." : <i className="fa-solid fa-folder" aria-hidden="true" />}</span>
+                  <span className="status-pill">Privado</span>
                 </div>
-                <div className="metric-value">—</div>
-                <span className="metric-note">Fuente de analítica sin conectar</span>
-              </article>
+                <h3>{project.name}</h3>
+                <p>{project.description || "Sin descripción."}</p>
+                <div className="project-foot"><span>Abrir proyecto</span><i className="fa-solid fa-arrow-right" aria-hidden="true" /></div>
+              </Link>
             ))}
           </div>
-
-          <section style={{ marginTop: "1rem" }}>
-            <div className="integration-banner">
-              <div className="integration-copy">
-                <i className="fa-solid fa-chart-line" aria-hidden="true" />
-                <div>
-                  <strong>Conecta una fuente autorizada de analítica</strong>
-                  <span>Las métricas aparecerán cuando se configure el proveedor. No se registran credenciales ni datos personales de visitantes.</span>
-                </div>
-              </div>
-              <span className="status-pill">Pendiente</span>
-            </div>
-          </section>
-
-          <section>
-            <div className="section-heading">
-              <h2>Proyectos</h2>
-              <span>2 espacios</span>
-            </div>
-            <div className="project-grid">
-              <article className="project-card">
-                <div className="project-head">
-                  <span className="project-logo">.EXE</span>
-                  <span className="status-pill">Analítica sin conectar</span>
-                </div>
-                <h3>Society . E X E</h3>
-                <p>Sitio principal de la organización y su presencia pública.</p>
-                <div className="project-foot">
-                  <a href="https://society-exe.site" target="_blank" rel="noreferrer">society-exe.site</a>
-                  <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
-                </div>
-              </article>
-              <article className="project-card">
-                <div className="project-head">
-                  <span className="project-logo">OTP</span>
-                  <span className="status-pill">Sin métricas conectadas</span>
-                </div>
-                <h3>OTP-X</h3>
-                <p>Espacio de seguimiento del proyecto; solo se mostrarán datos autorizados y no confidenciales.</p>
-                <div className="project-foot">
-                  <span>Proyecto interno</span>
-                  <i className="fa-solid fa-lock" aria-hidden="true" />
-                </div>
-              </article>
-            </div>
-          </section>
-        </>
+        ) : !message && <p className="empty-state">No tienes proyectos disponibles todavía.</p>}
+      </section>
+      {canCreateProjects(user.role) && (
+        <details className="panel-card project-create">
+          <summary>Crear proyecto</summary>
+          <form className="form-stack" onSubmit={createProject}>
+            <div className="field"><label htmlFor="project-name">Nombre</label><input id="project-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required /></div>
+            <div className="field"><label htmlFor="project-description">Descripción</label><textarea id="project-description" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={1000} /></div>
+            <button type="submit" className="button-primary" disabled={saving}>{saving ? "Creando..." : "Crear proyecto privado"}</button>
+          </form>
+        </details>
       )}
-    </WorkspaceShell>
+    </>
   );
+}
+
+export default function DashboardPage() {
+  return <WorkspaceShell>{(user) => <DashboardContent user={user} />}</WorkspaceShell>;
 }
