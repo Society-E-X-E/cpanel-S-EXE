@@ -132,28 +132,27 @@ export default function LoginForm() {
   return (
     <main className="login-page">
       <section className="login-brand" aria-label="Society . E X E">
-        <div className="brand-lockup">
-          <span className="brand-mark">.EXE</span>
-          <span className="brand-name">Society . E X E</span>
-        </div>
+        <a className="login-brand-logo" href="https://society-exe.site" aria-label="Society . E X E, sitio principal">
+          <img src="/assets/images/wordmark/logo-wordmark-for-dark-backgrounds.svg" alt="" width="204" height="35" />
+        </a>
         <div className="login-pitch">
-          <span className="eyebrow">Workspace privado</span>
+          <span className="login-badge"><span aria-hidden="true" /> Workspace privado</span>
           <h1>Ideas seguras.<br />Trabajo enfocado.</h1>
           <p>El espacio de trabajo interno para gestionar el sitio y los proyectos de Society . E X E.</p>
         </div>
         <div className="login-legal">
+          <span>Secure by Design. Verifiable Trust.</span>
           <span>Acceso exclusivo para miembros autorizados.</span>
         </div>
       </section>
 
       <section className="login-panel-wrap">
         <div className="login-panel">
-          <div className="brand-lockup" style={{ marginBottom: "2.2rem" }}>
-            <span className="brand-mark">.EXE</span>
-            <span className="brand-name">Society . E X E</span>
+          <div className="login-panel-mark" aria-hidden="true">
+            <img src="/assets/images/isotipo/logo-mark-transparent-light-ink.svg" alt="" width="42" height="42" />
           </div>
           <span className="eyebrow">{resetMode ? "Recuperación segura" : "Bienvenido de nuevo"}</span>
-          <h2 style={{ marginTop: ".55rem" }}>{resetMode ? "Restablecer contraseña" : "Inicia sesión"}</h2>
+          <h2>{resetMode ? "Restablecer contraseña" : "Inicia sesión"}</h2>
           <p>{resetMode ? "Usa el correo verificado de tu cuenta para recibir un código de un solo uso." : "Usa la cuenta del equipo que te asignaron para continuar."}</p>
           {!resetMode ? (
             <>
@@ -230,6 +229,7 @@ export default function LoginForm() {
                     title={`Continuar con ${provider.label}`}
                   >
                     <i className={provider.icon} aria-hidden="true" />
+                    <span>{provider.label}</span>
                   </a>
                 ))}
               </div>

@@ -48,7 +48,7 @@ function DashboardContent({ user }) {
 
   return (
     <>
-      <section className="page-heading">
+      <section className="page-heading workspace-home-heading">
         <div>
           <span className="eyebrow">Espacio de trabajo</span>
           <h1>Hola, {user.username}</h1>
@@ -66,7 +66,7 @@ function DashboardContent({ user }) {
             {projects.map((project) => (
               <Link className="project-card project-card-link" href={`/projects/${project.id}`} key={project.id}>
                 <div className="project-head">
-                  <span className="project-logo">{project.system_key === "society-otp-x" ? "S." : <i className="fa-solid fa-folder" aria-hidden="true" />}</span>
+                  <span className="project-logo">{project.system_key === "society-otp-x" ? <img src="/assets/images/isotipo/logo-mark-transparent-light-ink.svg" alt="" /> : <i className="fa-solid fa-folder" aria-hidden="true" />}</span>
                   <span className="status-pill">Privado</span>
                 </div>
                 <h3>{project.name}</h3>
