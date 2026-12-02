@@ -368,8 +368,9 @@ export default function LoginForm() {
             </div>
           )}
           <nav className="login-policy-links" aria-label="Información legal">
-            <a href="/terms">Términos de servicio · </a>
-            <a href="/privacy">Política de privacidad ·</a>
+            <a href="/terms">            Términos de servicio</a>
+                        <span aria-hidden="true">·</span>
+                        <a href="/privacy">Política de privacidad</a>
           </nav>
         </div>
       </section>
