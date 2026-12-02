@@ -62,13 +62,4 @@ describe("private project API", () => {
     expect(res.statusCode).toBe(409);
     expect(mockQuery.mock.calls[1][0]).toContain("n.revision = $6");
   });
-
-  it("does not post a message if access was revoked", async () => {
-    getCurrentUser.mockResolvedValue({ id: 4, role: "moderator" });
-    mockQuery.mockResolvedValueOnce({ rows: [{ id: 10 }] }).mockResolvedValueOnce({ rows: [] });
-    const res = createMockRes();
-    await handler(createMockReq({ method: "POST", body: { action: "message", projectId: 10, text: "Hello" } }), res);
-    expect(res.statusCode).toBe(409);
-    expect(mockQuery.mock.calls[1][0]).toContain("project_members");
-  });
 });

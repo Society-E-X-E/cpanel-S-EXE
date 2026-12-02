@@ -62,8 +62,9 @@ export default function Footer() {
             </ul>
           </nav>
           <nav aria-label="Información legal" className="footer-legal-links">
-            <a href="/terms">Términos · </a>
-            <a href="/privacy">Privacidad ·</a>
+            <a href="/terms">Términos</a>
+            <span aria-hidden="true">·</span>
+            <a href="/privacy">Privacidad</a>
           </nav>
         </div>
       </div>

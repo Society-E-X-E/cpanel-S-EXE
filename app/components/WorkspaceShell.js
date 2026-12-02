@@ -1,10 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ROLE_LABELS } from "../../lib/panelAuth";
+import { canCreateProjects, ROLE_LABELS } from "../../lib/panelAuth";
 import Footer from "./Footer";
+
+const WorkspaceContext = createContext({ projects: [], reloadProjects: async () => {} });
+
+export function useWorkspaceProjects() {
+  return useContext(WorkspaceContext);
+}
+
+export function ProjectAvatar({ project, className = "project-logo" }) {
+  const photo = project.photo_version
+    ? `/api/admin/project-photo?projectId=${project.id}&v=${project.photo_version}` : null;
+  return (
+    <span className={className}>
+      {photo ? <img src={photo} alt="" /> : project.system_key === "society-otp-x"
+        ? <img src="/assets/images/isotipo/logo-mark-transparent-light-ink.svg" alt="" />
+        : initials(project.name)}
+    </span>
+  );
+}
 
 function initials(username) {
   return String(username || "S").slice(0, 2).toUpperCase();
@@ -25,6 +43,20 @@ export default function WorkspaceShell({ children }) {
   const router = useRouter();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [projects, setProjects] = useState([]);
+
+  const reloadProjects = useCallback(async () => {
+    try {
+      const response = await fetch("/api/admin/projects");
+      if (response.ok) setProjects((await response.json()).projects);
+    } catch (error) {
+      console.error("Project list failed:", error);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) reloadProjects();
+  }, [user, reloadProjects]);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,9 +104,11 @@ export default function WorkspaceShell({ children }) {
   const navItems = [
     { href: "/dashboard", label: "Dashboard", icon: "fa-solid fa-chart-pie" },
   ];
-  const pageLabels = { "/profile": "Mi perfil", "/team": "Equipo" };
+  const pageLabels = { "/profile": "Mi perfil", "/team": "Equipo", "/projects/new": "Nuevo proyecto" };
+  const currentProject = projects.find((item) => pathname === `/projects/${item.id}` || pathname.startsWith(`/projects/${item.id}/`));
 
   return (
+    <WorkspaceContext.Provider value={{ projects, reloadProjects }}>
     <div className="workspace">
       <aside className="sidebar">
         <div className="sidebar-brand">
@@ -96,6 +130,24 @@ export default function WorkspaceShell({ children }) {
               <span>{item.label}</span>
             </Link>
           ))}
+          <p className="sidebar-label sidebar-label-projects">Proyectos</p>
+          {projects.map((project) => (
+            <Link
+              className={`nav-link nav-project${currentProject?.id === project.id ? " active" : ""}`}
+              href={`/projects/${project.id}`}
+              key={project.id}
+              aria-label={project.name}
+            >
+              <ProjectAvatar project={project} className="nav-project-avatar" />
+              <span>{project.name}</span>
+            </Link>
+          ))}
+          {canCreateProjects(user.role) && (
+            <Link className={`nav-link${pathname === "/projects/new" ? " active" : ""}`} href="/projects/new">
+              <i className="fa-solid fa-plus" aria-hidden="true" />
+              <span>Nuevo proyecto</span>
+            </Link>
+          )}
         </nav>
         <div className="sidebar-bottom">
           <div className="sidebar-profile">
@@ -128,13 +180,14 @@ export default function WorkspaceShell({ children }) {
       </aside>
       <div className="workspace-main">
         <header className="topbar">
-          <span className="topbar-crumb">Society . E X E <span aria-hidden="true">/</span> {navItems.find((item) => item.href === pathname)?.label || pageLabels[pathname] || (pathname.startsWith("/projects/") ? "Proyecto" : "Workspace")}</span>
+          <span className="topbar-crumb">Society . E X E <span aria-hidden="true">/</span> {navItems.find((item) => item.href === pathname)?.label || pageLabels[pathname] || currentProject?.name || (pathname.startsWith("/projects/") ? "Proyecto" : "Workspace")}</span>
           <span className="topbar-user">{ROLE_LABELS[user.role]}</span>
         </header>
         <main className="content">{typeof children === "function" ? children(user) : children}</main>
         <Footer />
       </div>
     </div>
+    </WorkspaceContext.Provider>
   );
 }
 
