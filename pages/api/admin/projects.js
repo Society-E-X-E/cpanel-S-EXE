@@ -12,8 +12,11 @@ function validText(value, max, required = false) {
   return typeof value === "string" && value.length <= max && (!required || value.trim().length > 0);
 }
 
+const projectColumns = `p.id, p.name, p.description, p.system_key, p.updated_at,
+  (EXTRACT(EPOCH FROM p.photo_updated_at) * 1000)::bigint AS photo_version`;
+
 async function findProject(projectId, userId) {
-  const { rows } = await db.query(`SELECT p.id, p.name, p.description, p.system_key
+  const { rows } = await db.query(`SELECT ${projectColumns}
     FROM projects AS p WHERE p.id = $1 AND ${accessSql}`, [projectId, userId]);
   return rows[0] || null;
 }
@@ -28,7 +31,7 @@ export default async function handler(req, res) {
   if (!actor) return respondUnauthorized(res);
 
   if (req.method === "GET" && req.query?.id === undefined) {
-    const { rows } = await db.query(`SELECT p.id, p.name, p.description, p.system_key
+    const { rows } = await db.query(`SELECT ${projectColumns}
       FROM projects AS p WHERE p.id > $1 AND ${accessSql} ORDER BY p.created_at, p.id`, [0, actor.id]);
     return res.status(200).json({ status: "ok", projects: rows });
   }
@@ -63,10 +66,14 @@ export default async function handler(req, res) {
     const notes = await db.query(`SELECT n.id, n.title, n.body, n.revision, n.updated_at
       FROM project_notes n JOIN projects p ON p.id = n.project_id
       WHERE p.id = $1 AND ${accessSql} ORDER BY n.updated_at DESC, n.id DESC`, params);
-    const messages = await db.query(`SELECT m.id, m.body, m.created_at, u.username
-      FROM project_messages m JOIN projects p ON p.id = m.project_id
-      LEFT JOIN staff_users u ON u.id = m.author_id
-      WHERE p.id = $1 AND ${accessSql} ORDER BY m.id DESC LIMIT 100`, params);
+    const activity = await db.query(`SELECT a.kind, a.title, a.at, a.username FROM (
+        SELECT 'note' AS kind, n.title, n.updated_at AS at, u.username, n.project_id
+        FROM project_notes n LEFT JOIN staff_users u ON u.id = n.updated_by
+        UNION ALL
+        SELECT 'document', d.file_name, d.created_at, u.username, d.project_id
+        FROM project_documents d LEFT JOIN staff_users u ON u.id = d.uploaded_by WHERE d.status = 'ready'
+      ) a JOIN projects p ON p.id = a.project_id
+      WHERE p.id = $1 AND ${accessSql} ORDER BY a.at DESC LIMIT 8`, params);
     const members = await db.query(`SELECT u.id, u.username, u.role
       FROM project_members pm JOIN staff_users u ON u.id = pm.user_id
       JOIN projects p ON p.id = pm.project_id
@@ -75,7 +82,7 @@ export default async function handler(req, res) {
       FROM project_documents d JOIN projects p ON p.id = d.project_id
       LEFT JOIN staff_users u ON u.id = d.uploaded_by
       WHERE p.id = $1 AND d.status = 'ready' AND ${accessSql} ORDER BY d.created_at DESC`, params);
-    return res.status(200).json({ status: "ok", project, notes: notes.rows, messages: messages.rows.reverse(), members: members.rows, documents: documents.rows });
+    return res.status(200).json({ status: "ok", project, notes: notes.rows, activity: activity.rows, members: members.rows, documents: documents.rows });
   }
 
   if (["update", "addMember", "removeMember"].includes(body.action) && !canManageProjects(actor.role)) {
@@ -125,13 +132,6 @@ export default async function handler(req, res) {
     const { rows } = await db.query(sql, params);
     if (!rows.length) return res.status(409).json({ status: "error", message: "El apunte o tu acceso cambió. Copia tus cambios y actualiza el proyecto." });
     return res.status(noteId ? 200 : 201).json({ status: "ok" });
-  }
-  if (body.action === "message") {
-    if (!validText(body.text, 4000, true)) return res.status(400).json({ status: "error", message: "Escribe un mensaje de hasta 4000 caracteres." });
-    const { rows } = await db.query(`INSERT INTO project_messages (project_id, author_id, body)
-      SELECT p.id, $2, $3 FROM projects p WHERE p.id = $1 AND ${accessSql} RETURNING id`, [projectId, actor.id, body.text.trim()]);
-    if (!rows.length) return res.status(409).json({ status: "error", message: "Tu acceso cambió; vuelve a cargar el proyecto." });
-    return res.status(201).json({ status: "ok" });
   }
   return res.status(400).json({ status: "error", message: "Acción no válida." });
 }
