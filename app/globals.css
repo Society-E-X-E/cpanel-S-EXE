@@ -342,7 +342,7 @@ a.metric-compact:hover { border-color: var(--accent); }
 .footer-navigation { display: flex; flex-direction: column; align-items: flex-end; gap: 1rem; }
 .footer-social-links { display: flex; align-items: center; gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
 .footer-social-links a { color: #9ca8aa; font-size: 1.125rem; transition: color .16s ease; }
-.footer-legal-links { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; color: #9ca8aa; font-size: .75rem; }
+.footer-legal-links { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .6rem; color: #9ca8aa; font-size: .75rem; }
 .workspace-footer a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .legal-page { min-height: 100vh; background: radial-gradient(ellipse at 18% 0%, rgba(100,232,224,.07), transparent 34%), var(--page); }
 .legal-header { border-bottom: 1px solid var(--border); background: rgba(8,13,15,.82); }
