@@ -54,6 +54,15 @@ describe("private project API", () => {
     expect(mockQuery).toHaveBeenCalledTimes(1);
   });
 
+  it("only lets project administrators enable WhatsApp campaigns", async () => {
+    getCurrentUser.mockResolvedValue({ id: 4, role: "moderator" });
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 10 }] });
+    const res = createMockRes();
+    await handler(createMockReq({ method: "POST", body: { action: "whatsappCampaigns", projectId: 10, enabled: true } }), res);
+    expect(res.statusCode).toBe(403);
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+  });
+
   it("reports conflicting note revisions without overwriting", async () => {
     getCurrentUser.mockResolvedValue({ id: 4, role: "moderator" });
     mockQuery.mockResolvedValueOnce({ rows: [{ id: 10 }] }).mockResolvedValueOnce({ rows: [] });

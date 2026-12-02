@@ -12,7 +12,7 @@ function validText(value, max, required = false) {
   return typeof value === "string" && value.length <= max && (!required || value.trim().length > 0);
 }
 
-const projectColumns = `p.id, p.name, p.description, p.system_key, p.updated_at,
+const projectColumns = `p.id, p.name, p.description, p.system_key, p.updated_at, p.whatsapp_campaigns_enabled,
   (EXTRACT(EPOCH FROM p.photo_updated_at) * 1000)::bigint AS photo_version`;
 
 async function findProject(projectId, userId) {
@@ -85,8 +85,19 @@ export default async function handler(req, res) {
     return res.status(200).json({ status: "ok", project, notes: notes.rows, activity: activity.rows, members: members.rows, documents: documents.rows });
   }
 
-  if (["update", "addMember", "removeMember"].includes(body.action) && !canManageProjects(actor.role)) {
+  if (["update", "addMember", "removeMember", "whatsappCampaigns"].includes(body.action) && !canManageProjects(actor.role)) {
     return res.status(403).json({ status: "error", message: "Solo administradores o superiores pueden modificar el proyecto y sus accesos." });
+  }
+  if (body.action === "whatsappCampaigns") {
+    if (typeof body.enabled !== "boolean") {
+      return res.status(400).json({ status: "error", message: "Indica si el módulo está habilitado." });
+    }
+    const { rows } = await db.query(`UPDATE projects AS p SET whatsapp_campaigns_enabled = $3, updated_at = now()
+      WHERE p.id = $1 AND ${accessSql}
+      AND EXISTS (SELECT 1 FROM staff_users WHERE id = $2 AND role IN ('owner', 'cto', 'ceo', 'admin'))
+      RETURNING p.id`, [projectId, actor.id, body.enabled]);
+    if (!rows.length) return res.status(409).json({ status: "error", message: "Tu acceso cambió; vuelve a cargar el proyecto." });
+    return res.status(200).json({ status: "ok" });
   }
   if (body.action === "update") {
     if (!validText(body.name, 120, true) || !validText(body.description, 1000)) {

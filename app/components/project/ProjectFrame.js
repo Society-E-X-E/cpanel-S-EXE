@@ -17,6 +17,9 @@ function Frame({ user, projectId, tab, children }) {
   if (project?.system_key === "society-otp-x") {
     tabs.push({ key: "catalog", href: `${base}/catalog`, label: "Catálogo", icon: "fa-solid fa-store" });
   }
+  if (project?.whatsapp_campaigns_enabled) {
+    tabs.push({ key: "whatsapp", href: `${base}/whatsapp`, label: "WhatsApp", icon: "fa-brands fa-whatsapp" });
+  }
   const canManage = canManageProjects(user.role);
 
   return (

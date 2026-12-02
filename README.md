@@ -18,3 +18,9 @@ Este repositorio es propietario. Consulta [LICENSE](./LICENSE). Los componentes 
 ## Seguridad de cuentas
 
 La configuración de Amazon SES, verificación de correo y recuperación de contraseña está documentada en [docs/password-recovery.md](./docs/password-recovery.md).
+
+## Campañas de WhatsApp
+
+Un administrador puede activar el módulo en la configuración de un proyecto. Sus miembros podrán preparar campañas, editar la respuesta y crear enlaces distintos por publicación; todos los enlaces de una misma campaña comparten la respuesta. El número y el texto prellenado de cada enlace quedan fijados al crearlo.
+
+Esta función solo prepara borradores y enlaces `wa.me`: **no conecta la API ni envía respuestas automáticas**. La persona debe enviar el mensaje prellenado; el código puede editarse o compartirse y no garantiza el origen del clic. No se debe publicar como automatización hasta implementar, conectar y probar el envío.
