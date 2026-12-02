@@ -65,7 +65,7 @@ button { color: inherit; }
 .login-pitch p { max-width: 430px; margin: 0; color: #c1ccd5; font-size: 1rem; line-height: 1.8; }
 .login-legal { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .6rem 1rem; color: #a4b2bf; font-size: .72rem; line-height: 1.6; }
 .login-legal span:first-child { color: #8ceaf8; }
-.login-policy-links { display: flex; flex-wrap: wrap; gap: .7rem 1rem; margin-top: 2rem; color: #a7b2c0; font-size: .75rem; }
+.login-policy-links { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .6rem; margin-top: 2rem; color: #a7b2c0; font-size: .75rem; }
 .login-policy-links a, .footer-legal-links a { transition: color .16s ease; }
 .login-policy-links a:hover, .footer-legal-links a:hover { color: var(--accent); }
 .login-secondary-action { justify-self: start; padding: .35rem 0; border: 0; background: transparent; color: #a7b2c0; font-size: .8rem; text-align: left; cursor: pointer; }
