@@ -151,6 +151,13 @@ export default function SettingsTab({ projectId, user, project }) {
           </form>
         </section>
       </div>
+      <section className="panel-card project-section">
+        <div className="project-section-heading"><div><span className="eyebrow">Módulos</span><h2>Campañas de WhatsApp</h2></div></div>
+        <p className="helper-text project-helper">Permite a los miembros del proyecto editar respuestas y preparar enlaces. No conecta WhatsApp ni activa envíos automáticos.</p>
+        <button type="button" className="button-secondary" disabled={busy} onClick={() => submit("whatsappCampaigns", { enabled: !data.project.whatsapp_campaigns_enabled })}>
+          {data.project.whatsapp_campaigns_enabled ? "Desactivar módulo" : "Activar módulo"}
+        </button>
+      </section>
       <section className="panel-card project-section project-access">
         <div className="project-section-heading"><div><span className="eyebrow">Privacidad</span><h2>Acceso al proyecto</h2></div></div>
         <p className="helper-text project-helper">CEO y CTO tienen acceso por su rango, aunque no figuren aquí. Quitar su membresía no revoca ese acceso.</p>
