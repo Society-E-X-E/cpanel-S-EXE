@@ -248,6 +248,18 @@ button { color: inherit; }
 .project-note-button strong { overflow-wrap: anywhere; }
 .project-note-button span { flex-shrink: 0; color: var(--muted); font-size: .7rem; }
 .project-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.wa-list { display: grid; gap: .6rem; margin-bottom: 1.2rem; }
+.wa-item { display: flex; align-items: center; gap: .6rem; padding: .5rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface-raised); }
+.wa-item.is-active { border-color: var(--accent); }
+.wa-item-main { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 1rem; min-width: 0; padding: .4rem; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.wa-item-main strong { overflow-wrap: anywhere; }
+.wa-item-main span { flex-shrink: 0; color: var(--muted); font-size: .7rem; }
+.wa-item-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wa-link { display: grid; gap: .6rem; padding: .8rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface-raised); }
+.wa-link input { width: 100%; }
+.wa-link-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.wa-code { padding: .15rem .5rem; border-radius: .35rem; background: rgba(100, 232, 224, .1); color: var(--accent); font-size: .78rem; letter-spacing: .04em; }
+.wa-subtitle { margin: .4rem 0 0; font-size: .9rem; }
 .project-messages { display: grid; gap: .7rem; max-height: 360px; overflow-y: auto; margin-bottom: 1rem; }
 .project-message { padding: .8rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface-raised); }
 .project-message strong { color: var(--accent); font-size: .76rem; }
