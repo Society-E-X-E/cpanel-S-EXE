@@ -1,5 +1,6 @@
-import { randomBytes, randomUUID } from "crypto";
+import { randomUUID } from "crypto";
 import db from "../../../lib/db";
+import { markerPrefix, formatMarker } from "../../../lib/whatsappCampaign";
 import { getCurrentUser, respondUnauthorized } from "../../../lib/session";
 import { projectAccessSql as accessSql } from "../../../lib/projectAccess";
 
@@ -75,14 +76,38 @@ export default async function handler(req, res) {
       !text(body.prefilledText, 500)) {
       return res.status(400).json({ status: "error", message: "Ingresa una campaña, nombre, número internacional y mensaje válidos." });
     }
-    const marker = `AS-${randomBytes(12).toString("hex")}`;
+    const found = await db.query(`SELECT c.name FROM whatsapp_campaigns c
+      JOIN projects p ON p.id = c.project_id
+      WHERE p.id = $1 AND p.whatsapp_campaigns_enabled AND ${accessSql} AND c.id = $3`, [projectId, actor.id, body.campaignId]);
+    if (!found.rows.length) return res.status(404).json({ status: "error", message: "Campaña no encontrada o sin acceso." });
+    const prefix = markerPrefix(found.rows[0].name);
+    const counter = await db.query(`INSERT INTO whatsapp_marker_counters (prefix, last_value) VALUES ($1, 1)
+      ON CONFLICT (prefix) DO UPDATE SET last_value = whatsapp_marker_counters.last_value + 1
+      RETURNING last_value`, [prefix]);
+    const marker = formatMarker(prefix, counter.rows[0].last_value);
     const { rows } = await db.query(`INSERT INTO whatsapp_campaign_links (id, campaign_id, label, phone, prefilled_text, marker)
       SELECT $4, c.id, $5, $6, $7, $8 FROM whatsapp_campaigns c
       JOIN projects p ON p.id = c.project_id
       WHERE p.id = $1 AND p.whatsapp_campaigns_enabled AND ${accessSql} AND c.id = $3
-      RETURNING id`, [projectId, actor.id, body.campaignId, randomUUID(), body.label.trim(), body.phone, body.prefilledText.trim(), marker]);
+      RETURNING id, marker`, [projectId, actor.id, body.campaignId, randomUUID(), body.label.trim(), body.phone, body.prefilledText.trim(), marker]);
     if (!rows.length) return res.status(404).json({ status: "error", message: "Campaña no encontrada o sin acceso." });
-    return res.status(201).json({ status: "ok", id: rows[0].id });
+    return res.status(201).json({ status: "ok", id: rows[0].id, marker: rows[0].marker });
+  }
+
+  if (body.action === "deleteCampaign" || body.action === "deleteLink") {
+    const isCampaign = body.action === "deleteCampaign";
+    const targetId = isCampaign ? body.campaignId : body.linkId;
+    if (!uuid(targetId)) return res.status(400).json({ status: "error", message: "Elemento no válido." });
+    const { rows } = await db.query(isCampaign
+      ? `DELETE FROM whatsapp_campaigns c USING projects p
+        WHERE p.id = $1 AND p.whatsapp_campaigns_enabled AND ${accessSql}
+        AND c.project_id = p.id AND c.id = $3 RETURNING c.id`
+      : `DELETE FROM whatsapp_campaign_links l USING whatsapp_campaigns c, projects p
+        WHERE p.id = $1 AND p.whatsapp_campaigns_enabled AND ${accessSql}
+        AND c.project_id = p.id AND l.campaign_id = c.id AND l.id = $3 RETURNING l.id`,
+    [projectId, actor.id, targetId]);
+    if (!rows.length) return res.status(404).json({ status: "error", message: "El elemento ya no existe o no tienes acceso." });
+    return res.status(200).json({ status: "ok" });
   }
   return res.status(400).json({ status: "error", message: "Acción no válida." });
 }

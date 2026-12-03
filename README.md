@@ -24,3 +24,9 @@ La configuración de Amazon SES, verificación de correo y recuperación de cont
 Un administrador puede activar el módulo en la configuración de un proyecto. Sus miembros podrán preparar campañas, editar la respuesta y crear enlaces distintos por publicación; todos los enlaces de una misma campaña comparten la respuesta. El número y el texto prellenado de cada enlace quedan fijados al crearlo.
 
 Esta función solo prepara borradores y enlaces `wa.me`: **no conecta la API ni envía respuestas automáticas**. La persona debe enviar el mensaje prellenado; el código puede editarse o compartirse y no garantiza el origen del clic. No se debe publicar como automatización hasta implementar, conectar y probar el envío.
+
+Los códigos son cortos y secuenciales: las iniciales de la campaña (o las primeras letras si es una sola palabra) más un número, por ejemplo `MS-01`. Las campañas y los enlaces pueden eliminarse desde la pantalla; el código de un enlace eliminado no se reutiliza.
+
+### Webhook
+
+`/api/whatsapp/webhook` es la base para la WhatsApp Cloud API: responde la verificación de Meta y valida la firma `X-Hub-Signature-256` de cada evento. Registra (con el remitente en hash) los mensajes de texto que traen un código conocido y llegaron al mismo número del enlace, sin duplicados. **Todavía no envía respuestas.** Requiere las variables `WHATSAPP_VERIFY_TOKEN` y `WHATSAPP_APP_SECRET`; sin ellas rechaza todo.

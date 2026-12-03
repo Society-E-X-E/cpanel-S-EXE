@@ -70,9 +70,12 @@ describe("project WhatsApp campaign drafts", () => {
     expect(mockQuery.mock.calls[2][0]).toContain("c.id = $3");
   });
 
-  it("creates a distinct marker for each publication and encodes the WhatsApp link", async () => {
-    mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] }).mockResolvedValueOnce({ rows: [{ id: "link-1" }] })
-      .mockResolvedValueOnce({ rows: [{ id: 3 }] }).mockResolvedValueOnce({ rows: [{ id: "link-2" }] });
+  it("creates a short sequential marker from the campaign name and encodes the WhatsApp link", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ id: 3 }] }).mockResolvedValueOnce({ rows: [{ name: "Misión Sonrisa" }] })
+      .mockResolvedValueOnce({ rows: [{ last_value: 1 }] }).mockResolvedValueOnce({ rows: [{ id: "link-1", marker: "MS-01" }] })
+      .mockResolvedValueOnce({ rows: [{ id: 3 }] }).mockResolvedValueOnce({ rows: [{ name: "Misión Sonrisa" }] })
+      .mockResolvedValueOnce({ rows: [{ last_value: 2 }] }).mockResolvedValueOnce({ rows: [{ id: "link-2", marker: "MS-02" }] });
     const body = { projectId: 3, action: "createLink", campaignId, label: "Facebook", phone: "573001234567", prefilledText: "Hola, ¿cómo estás? 😊" };
     const first = createMockRes();
     const second = createMockRes();
@@ -80,11 +83,32 @@ describe("project WhatsApp campaign drafts", () => {
     await handler(createMockReq({ method: "POST", body }), second);
     expect(first.statusCode).toBe(201);
     expect(second.statusCode).toBe(201);
-    const marker = mockQuery.mock.calls[1][1][7];
-    expect(marker).toMatch(/^AS-[0-9a-f]{24}$/);
-    expect(mockQuery.mock.calls[3][1][7]).not.toBe(marker);
+    const marker = mockQuery.mock.calls[3][1][7];
+    expect(marker).toBe("MS-01");
+    expect(mockQuery.mock.calls[7][1][7]).toBe("MS-02");
     const url = new URL(whatsappLinkUrl({ phone: body.phone, prefilled_text: body.prefilledText, marker }));
     expect(url.origin + url.pathname).toBe("https://wa.me/573001234567");
     expect(url.searchParams.get("text")).toBe(`${body.prefilledText} [${marker}]`);
   });
+
+  it("deletes campaigns and links only inside the accessible project", async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] }).mockResolvedValueOnce({ rows: [{ id: campaignId }] });
+    const removed = createMockRes();
+    await handler(createMockReq({ method: "POST", body: { projectId: 3, action: "deleteCampaign", campaignId } }), removed);
+    expect(removed.statusCode).toBe(200);
+    expect(mockQuery.mock.calls[1][0]).toContain("c.project_id = p.id");
+    expect(mockQuery.mock.calls[1][0]).toContain("project_members");
+
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] }).mockResolvedValueOnce({ rows: [] });
+    const missing = createMockRes();
+    await handler(createMockReq({ method: "POST", body: { projectId: 3, action: "deleteLink", linkId: campaignId } }), missing);
+    expect(missing.statusCode).toBe(404);
+    expect(mockQuery.mock.calls[3][0]).toContain("l.campaign_id = c.id");
+
+    const invalid = createMockRes();
+    mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] });
+    await handler(createMockReq({ method: "POST", body: { projectId: 3, action: "deleteLink", linkId: "x" } }), invalid);
+    expect(invalid.statusCode).toBe(400);
+  });
 });
+
