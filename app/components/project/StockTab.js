@@ -1,0 +1,310 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import StockInvestments from "./StockInvestments";
+
+const SECTIONS = [
+  { key: "summary", label: "Resumen" },
+  { key: "catalog", label: "Catálogo" },
+  { key: "sales", label: "Ventas" },
+  { key: "purchases", label: "Compras" },
+  { key: "investments", label: "Inversión" },
+  { key: "history", label: "Historial" },
+];
+
+const money = (value) => (value === null || value === undefined ? "Pendiente" : new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(value));
+const qty = (value) => (value === null || value === undefined ? "—" : new Intl.NumberFormat("es-CO", { maximumFractionDigits: 3 }).format(value));
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
+const emptyItem = { name: "", kind: "Producto", category: "", unit: "Unidad", price: "", initialCost: "", initialStock: "0", minStock: "", code: "" };
+
+function Field({ id, label, children, hint }) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {children}
+      {hint && <p className="helper-text">{hint}</p>}
+    </div>
+  );
+}
+
+export default function StockTab({ projectId }) {
+  const [section, setSection] = useState("summary");
+  const [month, setMonth] = useState(today().slice(0, 7));
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [search, setSearch] = useState("");
+  const [itemDraft, setItemDraft] = useState(null);
+  const [sale, setSale] = useState({ itemId: "", soldAt: today(), quantity: "1", specialPrice: "", discount: "0", paymentMethod: "Efectivo", note: "" });
+  const [purchase, setPurchase] = useState({ itemId: "", purchasedAt: today(), quantity: "", totalCost: "", supplier: "", paymentMethod: "Efectivo", invoice: "" });
+  const [adjust, setAdjust] = useState({ itemId: "", adjustedAt: today(), quantity: "", reason: "" });
+  const [allowed, setAllowed] = useState(null);
+
+  const reload = useCallback(async (target = month) => {
+    const response = await fetch(`/api/admin/project-stock?projectId=${encodeURIComponent(projectId)}&month=${target}`);
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "No se pudo cargar el stock.");
+    setData(result);
+    return result;
+  }, [projectId, month]);
+
+  useEffect(() => {
+    let active = true;
+    reload().catch((failure) => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [reload]);
+
+  async function submit(payload, message) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/project-stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, ...payload }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "No se pudo guardar.");
+      await reload();
+      setNotice(message);
+      return result;
+    } catch (failure) {
+      setError(failure.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const products = useMemo(() => (data ? data.items.filter((item) => item.kind === "Producto") : []), [data]);
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    const term = search.trim().toLowerCase();
+    return term ? data.items.filter((item) => `${item.code} ${item.name} ${item.category}`.toLowerCase().includes(term)) : data.items;
+  }, [data, search]);
+
+  if (!data) return <p className={error ? "form-message" : "empty-state"} role={error ? "alert" : undefined}>{error || "Cargando stock..."}</p>;
+  const summary = data.summary;
+  const selectedSaleItem = data.items.find((item) => item.id === sale.itemId);
+
+  async function saveItem(event) {
+    event.preventDefault();
+    const payload = { ...itemDraft, action: itemDraft.id ? "updateItem" : "createItem", itemId: itemDraft.id };
+    const saved = await submit(payload, itemDraft.id ? "Artículo actualizado." : "Artículo creado.");
+    if (saved) setItemDraft(null);
+  }
+
+  function editItem(item) {
+    setItemDraft({
+      id: item.id, revision: item.revision, code: item.code, name: item.name, kind: item.kind, category: item.category, unit: item.unit,
+      price: item.price ?? "", initialCost: item.initial_cost ?? "", initialStock: item.initial_stock ?? "0", minStock: item.min_stock ?? "",
+    });
+  }
+
+  async function saveSale(event) {
+    event.preventDefault();
+    const saved = await submit({ action: "createSale", ...sale }, "Venta registrada.");
+    if (saved) setSale((previous) => ({ ...previous, quantity: "1", specialPrice: "", discount: "0", note: "" }));
+  }
+
+  async function savePurchase(event) {
+    event.preventDefault();
+    const saved = await submit({ action: "createPurchase", ...purchase }, "Compra registrada.");
+    if (saved) setPurchase((previous) => ({ ...previous, quantity: "", totalCost: "", supplier: "", invoice: "" }));
+  }
+
+  async function saveAdjustment(event) {
+    event.preventDefault();
+    const saved = await submit({ action: "createAdjustment", ...adjust }, "Ajuste registrado.");
+    if (saved) setAdjust((previous) => ({ ...previous, quantity: "", reason: "" }));
+  }
+
+  async function voidMovement(action, key, id, label) {
+    const reason = window.prompt(`Motivo para anular ${label}:`);
+    if (!reason || !reason.trim()) return;
+    await submit({ action, [key]: id, reason }, "Movimiento anulado.");
+  }
+
+  async function saveAccess() {
+    await submit({ action: "setAccess", userIds: allowed }, "Acceso actualizado.");
+    setAllowed(null);
+  }
+
+  const monthPicker = (
+    <div className="field stock-month">
+      <label htmlFor="stock-month">Mes</label>
+      <input id="stock-month" type="month" value={month} onChange={(event) => event.target.value && setMonth(event.target.value)} />
+    </div>
+  );
+
+  return (
+    <div className="project-workspace stock-workspace">
+      <section className="panel-card project-section">
+        <div className="project-section-heading"><div><span className="eyebrow">GDA · Papelería</span><h2>Sistema de stock</h2></div>{monthPicker}</div>
+        {error && <p className="form-message project-error" role="alert">{error}</p>}
+        {notice && <p className="form-message project-error" role="status">{notice}</p>}
+        <nav className="stock-sections" aria-label="Secciones del stock">
+          {SECTIONS.map((item) => (
+            <button key={item.key} type="button" className={`stock-section${section === item.key ? " active" : ""}`} aria-pressed={section === item.key} onClick={() => setSection(item.key)}>{item.label}</button>
+          ))}
+        </nav>
+
+        {section === "summary" && (
+          <>
+            <div className="stock-cards">
+              <div className="stock-card"><span>Ventas del mes</span><strong>{money(summary.sales)}</strong><small>{summary.salesCount} registros</small></div>
+              <div className="stock-card"><span>Productos / servicios</span><strong>{money(summary.products)}</strong><small>Servicios: {money(summary.services)}</small></div>
+              <div className="stock-card"><span>Costo de lo vendido</span><strong>{money(summary.cost)}</strong><small>Utilidad bruta: {money(summary.profit)}</small></div>
+              <div className="stock-card"><span>Compras del mes</span><strong>{money(summary.purchases)}</strong><small>Informativo</small></div>
+              <div className="stock-card"><span>Inventario a costo</span><strong>{money(summary.inventoryValue)}</strong><small>{summary.inventoryIncomplete ? "Incompleto: hay productos sin costo" : `${summary.productCount} productos`}</small></div>
+              <div className="stock-card"><span>Agotados / por reponer</span><strong>{summary.soldOut} / {summary.reorder}</strong><small>Según stock mínimo</small></div>
+            </div>
+            <h3 className="wa-subtitle">Ventas por medio de pago</h3>
+            <div className="stock-cards">{summary.byPayment.map((row) => <div className="stock-card" key={row.method}><span>{row.method}</span><strong>{money(row.total)}</strong></div>)}</div>
+            <h3 className="wa-subtitle">Productos agotados o por reponer</h3>
+            {summary.alerts.length ? (
+              <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Producto</th><th>Stock</th><th>Mínimo</th><th>Estado</th></tr></thead>
+                <tbody>{summary.alerts.map((item) => <tr key={item.id}><td>{item.name}</td><td>{qty(item.stock)}</td><td>{qty(item.min_stock)}</td><td><span className={`stock-status stock-${item.status === "AGOTADO" ? "out" : "low"}`}>{item.status}</span></td></tr>)}</tbody></table></div>
+            ) : <p className="empty-state">Sin alertas de stock.</p>}
+            <h3 className="wa-subtitle">Flujo mensual del año {month.slice(0, 4)}</h3>
+            <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Mes</th><th>Ventas</th><th>Costo</th><th>Utilidad bruta</th><th>Compras</th></tr></thead>
+              <tbody>{summary.yearly.map((row) => <tr key={row.month} className={row.month === month ? "is-current" : ""}><td>{row.label}</td><td>{money(row.sales)}</td><td>{money(row.cost)}</td><td>{money(row.profit)}</td><td>{money(row.purchases)}</td></tr>)}
+                <tr className="stock-total"><td>Total año</td><td>{money(summary.yearTotals.sales)}</td><td /><td>{money(summary.yearTotals.profit)}</td><td>{money(summary.yearTotals.purchases)}</td></tr></tbody></table></div>
+            <p className="helper-text">Los gastos, abonos y la caja llegan en la siguiente fase; aquí la utilidad es bruta (ventas − costo de lo vendido).</p>
+          </>
+        )}
+
+        {section === "catalog" && (
+          <>
+            <div className="project-actions">
+              <input aria-label="Buscar en el catálogo" placeholder="Buscar por código, nombre o categoría" value={search} onChange={(event) => setSearch(event.target.value)} />
+              <button type="button" className="button-primary" onClick={() => setItemDraft({ ...emptyItem })}>Nuevo artículo</button>
+            </div>
+            {itemDraft && (
+              <form className="form-stack stock-form" onSubmit={saveItem}>
+                <h3 className="wa-subtitle">{itemDraft.id ? `Editar ${itemDraft.code}` : "Nuevo artículo"}</h3>
+                <Field id="item-name" label="Nombre"><input id="item-name" value={itemDraft.name} maxLength={200} required onChange={(event) => setItemDraft({ ...itemDraft, name: event.target.value })} /></Field>
+                <Field id="item-kind" label="Tipo"><select id="item-kind" value={itemDraft.kind} onChange={(event) => setItemDraft({ ...itemDraft, kind: event.target.value })}><option>Producto</option><option>Servicio</option></select></Field>
+                {!itemDraft.id && <Field id="item-code" label="Código (opcional)" hint="Si lo dejas vacío se asigna el siguiente."><input id="item-code" value={itemDraft.code} maxLength={40} onChange={(event) => setItemDraft({ ...itemDraft, code: event.target.value })} /></Field>}
+                <Field id="item-category" label="Categoría"><input id="item-category" value={itemDraft.category} maxLength={80} onChange={(event) => setItemDraft({ ...itemDraft, category: event.target.value })} /></Field>
+                <Field id="item-unit" label="Presentación / unidad"><input id="item-unit" value={itemDraft.unit} maxLength={80} onChange={(event) => setItemDraft({ ...itemDraft, unit: event.target.value })} /></Field>
+                <Field id="item-price" label="Precio de venta (COP)"><input id="item-price" type="number" min="0" step="any" value={itemDraft.price} onChange={(event) => setItemDraft({ ...itemDraft, price: event.target.value })} /></Field>
+                {itemDraft.kind === "Producto" && (
+                  <>
+                    <Field id="item-cost" label="Costo unitario inicial (COP)"><input id="item-cost" type="number" min="0" step="any" value={itemDraft.initialCost} onChange={(event) => setItemDraft({ ...itemDraft, initialCost: event.target.value })} /></Field>
+                    <Field id="item-stock" label="Stock inicial (unidades)"><input id="item-stock" type="number" min="0" step="any" value={itemDraft.initialStock} onChange={(event) => setItemDraft({ ...itemDraft, initialStock: event.target.value })} /></Field>
+                    <Field id="item-min" label="Stock mínimo"><input id="item-min" type="number" min="0" step="any" value={itemDraft.minStock} onChange={(event) => setItemDraft({ ...itemDraft, minStock: event.target.value })} /></Field>
+                  </>
+                )}
+                <div className="project-actions">
+                  <button className="button-primary" disabled={busy} type="submit">Guardar</button>
+                  <button className="button-secondary" type="button" onClick={() => setItemDraft(null)}>Cancelar</button>
+                </div>
+              </form>
+            )}
+            <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Código</th><th>Artículo</th><th>Tipo</th><th>Precio</th><th>Stock</th><th>Mínimo</th><th>Costo prom.</th><th>Valor</th><th>Estado</th><th /></tr></thead>
+              <tbody>{filtered.map((item) => (
+                <tr key={item.id}><td>{item.code}</td><td>{item.name}<small>{item.category}{item.unit ? ` · ${item.unit}` : ""}</small></td><td>{item.kind}</td><td>{money(item.price)}</td><td>{qty(item.stock)}</td><td>{qty(item.min_stock)}</td>
+                  <td>{item.kind === "Producto" ? money(item.avg_cost) : "—"}</td><td>{item.kind === "Producto" ? money(item.inventory_value) : "—"}</td>
+                  <td>{item.status && <span className={`stock-status stock-${item.status === "OK" ? "ok" : item.status === "AGOTADO" ? "out" : "low"}`}>{item.status}</span>}</td>
+                  <td><button type="button" className="button-secondary" onClick={() => editItem(item)}>Editar</button></td></tr>
+              ))}</tbody></table></div>
+            {!filtered.length && <p className="empty-state">No hay artículos que coincidan.</p>}
+          </>
+        )}
+
+        {section === "sales" && (
+          <>
+            <form className="form-stack stock-form" onSubmit={saveSale}>
+              <h3 className="wa-subtitle">Registrar venta</h3>
+              <Field id="sale-date" label="Fecha"><input id="sale-date" type="date" value={sale.soldAt} required onChange={(event) => setSale({ ...sale, soldAt: event.target.value })} /></Field>
+              <Field id="sale-item" label="Producto o servicio"><select id="sale-item" value={sale.itemId} required onChange={(event) => setSale({ ...sale, itemId: event.target.value })}><option value="">Selecciona...</option>{data.items.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></Field>
+              <Field id="sale-qty" label="Cantidad"><input id="sale-qty" type="number" min="0.001" step="any" value={sale.quantity} required onChange={(event) => setSale({ ...sale, quantity: event.target.value })} /></Field>
+              <Field id="sale-special" label="Precio especial (opcional)" hint={selectedSaleItem ? `Precio de catálogo: ${money(selectedSaleItem.price)}${selectedSaleItem.stock !== null ? ` · Stock: ${qty(selectedSaleItem.stock)}` : ""}` : undefined}><input id="sale-special" type="number" min="0" step="any" value={sale.specialPrice} onChange={(event) => setSale({ ...sale, specialPrice: event.target.value })} /></Field>
+              <Field id="sale-discount" label="Descuento total (COP)"><input id="sale-discount" type="number" min="0" step="any" value={sale.discount} onChange={(event) => setSale({ ...sale, discount: event.target.value })} /></Field>
+              <Field id="sale-method" label="Medio de pago"><select id="sale-method" value={sale.paymentMethod} onChange={(event) => setSale({ ...sale, paymentMethod: event.target.value })}>{data.paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></Field>
+              <Field id="sale-note" label="Cliente / nota"><input id="sale-note" value={sale.note} maxLength={300} onChange={(event) => setSale({ ...sale, note: event.target.value })} /></Field>
+              <button className="button-primary" disabled={busy} type="submit">Registrar venta</button>
+            </form>
+            <h3 className="wa-subtitle">Ventas de {month}</h3>
+            <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Fecha</th><th>Artículo</th><th>Cant.</th><th>Precio</th><th>Desc.</th><th>Total</th><th>Medio</th><th>Nota</th><th /></tr></thead>
+              <tbody>{data.sales.map((row) => (
+                <tr key={row.id} className={row.voided_at ? "is-void" : ""}><td>{row.sold_at}</td><td>{row.item_name}</td><td>{qty(row.quantity)}</td><td>{money(row.unit_price)}{row.special_price ? " *" : ""}</td><td>{money(row.discount)}</td><td>{money(row.total)}</td><td>{row.payment_method}</td>
+                  <td>{row.voided_at ? `Anulada: ${row.void_reason}` : row.note}</td>
+                  <td>{!row.voided_at && <button type="button" className="button-danger" disabled={busy} onClick={() => voidMovement("voidSale", "saleId", row.id, `la venta de ${row.item_name}`)}>Anular</button>}</td></tr>
+              ))}</tbody></table></div>
+            {!data.sales.length && <p className="empty-state">No hay ventas en este mes.</p>}
+          </>
+        )}
+
+        {section === "purchases" && (
+          <>
+            <form className="form-stack stock-form" onSubmit={savePurchase}>
+              <h3 className="wa-subtitle">Registrar compra de mercancía</h3>
+              <Field id="buy-date" label="Fecha"><input id="buy-date" type="date" value={purchase.purchasedAt} required onChange={(event) => setPurchase({ ...purchase, purchasedAt: event.target.value })} /></Field>
+              <Field id="buy-item" label="Producto"><select id="buy-item" value={purchase.itemId} required onChange={(event) => setPurchase({ ...purchase, itemId: event.target.value })}><option value="">Selecciona...</option>{products.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></Field>
+              <Field id="buy-qty" label="Cantidad (unidades de venta)"><input id="buy-qty" type="number" min="0.001" step="any" value={purchase.quantity} required onChange={(event) => setPurchase({ ...purchase, quantity: event.target.value })} /></Field>
+              <Field id="buy-cost" label="Costo total pagado (COP)"><input id="buy-cost" type="number" min="0" step="any" value={purchase.totalCost} required onChange={(event) => setPurchase({ ...purchase, totalCost: event.target.value })} /></Field>
+              <Field id="buy-supplier" label="Proveedor"><input id="buy-supplier" value={purchase.supplier} maxLength={120} onChange={(event) => setPurchase({ ...purchase, supplier: event.target.value })} /></Field>
+              <Field id="buy-method" label="Medio de pago"><select id="buy-method" value={purchase.paymentMethod} onChange={(event) => setPurchase({ ...purchase, paymentMethod: event.target.value })}>{data.paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></Field>
+              <Field id="buy-invoice" label="Factura / nota"><input id="buy-invoice" value={purchase.invoice} maxLength={120} onChange={(event) => setPurchase({ ...purchase, invoice: event.target.value })} /></Field>
+              <button className="button-primary" disabled={busy} type="submit">Registrar compra</button>
+            </form>
+            <h3 className="wa-subtitle">Compras de {month}</h3>
+            <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Cant.</th><th>Costo total</th><th>Proveedor</th><th>Medio</th><th>Factura</th><th /></tr></thead>
+              <tbody>{data.purchases.map((row) => (
+                <tr key={row.id} className={row.voided_at ? "is-void" : ""}><td>{row.purchased_at}</td><td>{row.item_name}</td><td>{qty(row.quantity)}</td><td>{money(row.total_cost)}</td><td>{row.supplier}</td><td>{row.payment_method}</td><td>{row.voided_at ? `Anulada: ${row.void_reason}` : row.invoice}</td>
+                  <td>{!row.voided_at && <button type="button" className="button-danger" disabled={busy} onClick={() => voidMovement("voidPurchase", "purchaseId", row.id, `la compra de ${row.item_name}`)}>Anular</button>}</td></tr>
+              ))}</tbody></table></div>
+            {!data.purchases.length && <p className="empty-state">No hay compras en este mes.</p>}
+            <form className="form-stack stock-form" onSubmit={saveAdjustment}>
+              <h3 className="wa-subtitle">Ajuste de inventario</h3>
+              <p className="helper-text">Para consumos internos, pérdidas o diferencias de conteo. Usa cantidades negativas para restar.</p>
+              <Field id="adj-date" label="Fecha"><input id="adj-date" type="date" value={adjust.adjustedAt} required onChange={(event) => setAdjust({ ...adjust, adjustedAt: event.target.value })} /></Field>
+              <Field id="adj-item" label="Producto"><select id="adj-item" value={adjust.itemId} required onChange={(event) => setAdjust({ ...adjust, itemId: event.target.value })}><option value="">Selecciona...</option>{products.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></Field>
+              <Field id="adj-qty" label="Cantidad (+/−)"><input id="adj-qty" type="number" step="any" value={adjust.quantity} required onChange={(event) => setAdjust({ ...adjust, quantity: event.target.value })} /></Field>
+              <Field id="adj-reason" label="Motivo"><input id="adj-reason" value={adjust.reason} maxLength={300} required onChange={(event) => setAdjust({ ...adjust, reason: event.target.value })} /></Field>
+              <button className="button-secondary" disabled={busy} type="submit">Registrar ajuste</button>
+            </form>
+          </>
+        )}
+
+        {section === "investments" && <StockInvestments projectId={projectId} />}
+
+        {section === "history" && (
+          <>
+            <h3 className="wa-subtitle">Ajustes de inventario</h3>
+            <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Cantidad</th><th>Motivo</th><th>Registró</th></tr></thead>
+              <tbody>{data.adjustments.map((row) => <tr key={row.id}><td>{row.adjusted_at}</td><td>{row.item_name}</td><td>{qty(row.quantity)}</td><td>{row.reason}</td><td>{row.created_by_name || "Importación"}</td></tr>)}</tbody></table></div>
+            {!data.adjustments.length && <p className="empty-state">Sin ajustes registrados.</p>}
+            <h3 className="wa-subtitle">Actividad reciente</h3>
+            <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead>
+              <tbody>{data.audit.map((row) => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString("es-CO", { timeZone: "America/Bogota" })}</td><td>{row.user_name || "Sistema"}</td><td>{row.action} · {row.entity}</td><td><small>{JSON.stringify(row.detail)}</small></td></tr>)}</tbody></table></div>
+            {!data.audit.length && <p className="empty-state">Aún no hay actividad registrada.</p>}
+            {data.isOwner && data.members && (
+              <>
+                <h3 className="wa-subtitle">Quién puede usar el stock</h3>
+                <p className="helper-text">Solo estas personas (y el Owner) ven este módulo. Deben ser miembros del proyecto.</p>
+                <div className="wa-list">
+                  {data.members.map((member) => {
+                    const current = allowed ?? data.members.filter((item) => item.allowed).map((item) => item.id);
+                    const checked = current.includes(member.id);
+                    return (
+                      <label className="wa-item" key={member.id}>
+                        <input type="checkbox" checked={checked} onChange={() => setAllowed(checked ? current.filter((id) => id !== member.id) : [...current, member.id])} />
+                        <span>{member.username} · {member.role}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {allowed && <button className="button-primary" type="button" disabled={busy} onClick={saveAccess}>Guardar acceso</button>}
+              </>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

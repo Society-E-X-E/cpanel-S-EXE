@@ -8,6 +8,7 @@ import MessagesTab from "./project/MessagesTab";
 import CatalogTab from "./project/CatalogTab";
 import SettingsTab from "./project/SettingsTab";
 import WhatsAppTab from "./project/WhatsAppTab";
+import StockTab from "./project/StockTab";
 
 const TABS = {
   overview: OverviewTab,
@@ -17,6 +18,7 @@ const TABS = {
   catalog: CatalogTab,
   settings: SettingsTab,
   whatsapp: WhatsAppTab,
+  stock: StockTab,
 };
 
 export default function ProjectPage({ projectId, tab = "overview" }) {

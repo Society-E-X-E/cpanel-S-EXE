@@ -1,7 +1,7 @@
 import db from "../../../lib/db";
 import { getCurrentUser, respondUnauthorized } from "../../../lib/session";
 import { canCreateProjects, canManageProjects } from "../../../lib/panelAuth";
-import { projectAccessSql as accessSql } from "../../../lib/projectAccess";
+import { projectAccessSql as accessSql, stockAccessSql } from "../../../lib/projectAccess";
 
 function positiveId(value) {
   const id = Number(value);
@@ -13,6 +13,7 @@ function validText(value, max, required = false) {
 }
 
 const projectColumns = `p.id, p.name, p.description, p.system_key, p.updated_at, p.whatsapp_campaigns_enabled,
+  ${stockAccessSql} AS stock_available,
   (EXTRACT(EPOCH FROM p.photo_updated_at) * 1000)::bigint AS photo_version`;
 
 async function findProject(projectId, userId) {
