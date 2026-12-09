@@ -125,6 +125,155 @@ function reconcilePhysicalStock(data) {
   return { problems, paper };
 }
 
+function getCashTransfers(data) {
+  const rows = data.source_sheets?.cash;
+  if (!Array.isArray(rows)) throw new Error("Falta la hoja de caja.");
+  const problems = [];
+  const transfers = [];
+  const present = (value) => value !== null && value !== undefined && value !== "";
+  const validDate = (value) => {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(value)) return false;
+    const date = value.slice(0, 10);
+    const parsed = new Date(`${date}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+  };
+  for (const { row, cells: c } of rows) {
+    if (row < 15 || row > 314 || ![6, 7, 8, 9, 10, 11].some((index) => present(c[index]))) continue;
+    const errors = [];
+    if (typeof c[11] !== "number" || !Number.isFinite(c[11]) || c[11] <= 0) errors.push("importe inválido");
+    if (present(c[6]) && (typeof c[6] !== "number" || c[6] !== c[11])) errors.push("retiro distinto del importe");
+    if (!["Pendiente", "Completado"].includes(c[8])) errors.push("estado inválido");
+    if (!validDate(c[9])) errors.push("fecha de retiro inválida");
+    if (c[8] === "Completado" && !validDate(c[10])) errors.push("falta la fecha de confirmación");
+    if (present(c[10]) && !validDate(c[10])) errors.push("fecha de confirmación inválida");
+    if (validDate(c[9]) && validDate(c[10]) && c[10].slice(0, 10) < c[9].slice(0, 10)) errors.push("confirmación anterior al retiro");
+    if (present(c[1]) && (c[1] !== "Egreso" || c[3] !== "Efectivo" || c[4] !== c[11])) errors.push("movimiento de caja incompatible");
+    if (errors.length) {
+      problems.push(`Traslado fila ${row}: ${errors.join(", ")}.`);
+      continue;
+    }
+    transfers.push({
+      row,
+      movementRow: present(c[1]) ? row : null,
+      withdrawnAt: c[9].slice(0, 10),
+      confirmedAt: present(c[10]) ? c[10].slice(0, 10) : null,
+      amount: c[11],
+      reference: present(c[7]) ? String(c[7]) : "",
+      status: c[8],
+    });
+  }
+  return { problems, transfers };
+}
+
+function reconcileHookStock(data) {
+  const problems = [];
+  const source = data.source_sheets?.hooks;
+  if (!Array.isArray(source)) throw new Error("Falta la hoja de control de ganchos.");
+  const byRow = new Map(source.map(({ row, cells }) => [row, cells]));
+  const numberAt = (row) => {
+    const value = byRow.get(row)?.[1];
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      problems.push(`Ganchos: falta un valor numérico en la fila ${row}.`);
+      return null;
+    }
+    return value;
+  };
+  const [packages, loose, units, counted, sold, serviceUse, internalUse, bought, balance, cutoffAdjustment] =
+    [4, 5, 6, 7, 9, 10, 11, 12, 13, 14].map(numberAt);
+  const cutoffValue = byRow.get(8)?.[1];
+  const cutoff = typeof cutoffValue === "string" ? cutoffValue.slice(0, 10) : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cutoff)) problems.push("Ganchos: fecha de corte inválida.");
+  const items = data.items.filter((item) => item.code === "000016" && item.name === "Gancho legajador plástico x20 Rank");
+  if (items.length !== 1) problems.push("Ganchos: no se encontró exactamente el artículo confirmado.");
+
+  const sumQuantities = (rows, getQuantity, label) => rows.reduce((total, row) => {
+    const quantity = getQuantity(row);
+    if (typeof quantity !== "number" || !Number.isFinite(quantity) || quantity < 0) {
+      problems.push(`Ganchos: cantidad inválida en ${label}.`);
+      return total;
+    }
+    return total + quantity;
+  }, 0);
+  const services = sumQuantities(source.filter(({ row }) => row >= 20 && row <= 36), ({ cells }) => cells[3], "servicios");
+  const internal = sumQuantities(source.filter(({ row, cells }) => row >= 41 && row <= 241 && cells.slice(0, 4).some((value) => value != null && value !== "")), ({ cells }) => cells[2], "consumos internos");
+  if (packages !== null && loose !== null && units !== null && counted !== null && packages * units + loose !== counted) problems.push("Ganchos: el conteo inicial no coincide.");
+  if (serviceUse !== null && services !== serviceUse) problems.push("Ganchos: el consumo de informes no coincide.");
+  if (internalUse !== null && internal !== internalUse) problems.push("Ganchos: el consumo interno no coincide.");
+  if ([counted, sold, serviceUse, internalUse, bought, balance].every((value) => value !== null) &&
+      counted - sold - serviceUse - internalUse + bought !== balance) problems.push("Ganchos: el saldo del control no coincide.");
+
+  if (items.length === 1 && cutoff) {
+    const name = items[0].name;
+    const sales = [...data.sales, ...data.automatic_sales].filter((sale) => sale.item === name);
+    const before = sumQuantities(sales.filter((sale) => sale.sold_at < cutoff), (sale) => sale.quantity, "ventas anteriores al corte");
+    const after = sumQuantities(sales.filter((sale) => sale.sold_at >= cutoff), (sale) => sale.quantity, "ventas desde el corte");
+    const purchases = sumQuantities(data.purchases.filter((purchase) => purchase.item === name && purchase.purchased_at >= cutoff), (purchase) => purchase.quantity, "compras desde el corte");
+    if (sold !== null && after !== sold) problems.push("Ganchos: las ventas desde el corte no coinciden.");
+    if (bought !== null && purchases !== bought) problems.push("Ganchos: las compras desde el corte no coinciden.");
+    if (typeof items[0].initial_stock !== "number" || !Number.isFinite(items[0].initial_stock)) problems.push("Ganchos: stock inicial no válido.");
+    else if (counted !== null && cutoffAdjustment !== null && items[0].initial_stock - before + cutoffAdjustment !== counted) problems.push("Ganchos: ajuste del conteo inicial no coincide.");
+  }
+  return { problems, cutoff, counted, sold, serviceUse, internalUse, bought, balance, cutoffAdjustment };
+}
+
+function comparePhysicalStock(previous, current, starting, observed) {
+  const problems = [];
+  const oldHooks = reconcileHookStock(previous);
+  const newHooks = reconcileHookStock(current);
+  problems.push(...oldHooks.problems, ...newHooks.problems);
+  if (oldHooks.cutoff !== newHooks.cutoff || oldHooks.counted !== newHooks.counted) {
+    problems.push("Ganchos: cambió el conteo de corte; revisar el historial.");
+  }
+  const name = "Resma carta 70 g/m² marfil";
+  const rows = (data) => [
+    ...data.sales.map((sale) => ({ ...sale, key: `sale:${sale.row}` })),
+    ...data.automatic_sales.map((sale) => ({ ...sale, key: `automatic:${sale.row}` })),
+  ].filter((sale) => sale.item === name);
+  const oldSales = rows(previous);
+  const newSales = rows(current);
+  const byKey = new Map(newSales.map((sale) => [sale.key, sale]));
+  if (byKey.size !== newSales.length || new Set(oldSales.map((sale) => sale.key)).size !== oldSales.length) problems.push("Resmas: hay ventas con filas repetidas.");
+  for (const sale of oldSales) {
+    const updated = byKey.get(sale.key);
+    if (!updated || updated.sold_at !== sale.sold_at || updated.quantity !== sale.quantity) {
+      problems.push(`Resmas: cambió o desapareció la venta ${sale.key}; revisar el historial.`);
+    }
+  }
+  const sold = (sales) => sales.reduce((sum, sale) => {
+    if (typeof sale.quantity !== "number" || !Number.isFinite(sale.quantity) || sale.quantity <= 0) {
+      problems.push(`Resmas: cantidad inválida en ${sale.key}.`);
+      return sum;
+    }
+    return sum + sale.quantity;
+  }, 0);
+  const purchaseTotal = (data) => data.purchases.filter((purchase) => purchase.item === name).reduce((sum, purchase) => {
+    if (typeof purchase.quantity !== "number" || !Number.isFinite(purchase.quantity) || purchase.quantity <= 0) {
+      problems.push("Resmas: cantidad de compra inválida.");
+      return sum;
+    }
+    return sum + purchase.quantity;
+  }, 0);
+  const oldPurchases = previous.purchases.filter((purchase) => purchase.item === name);
+  const newPurchases = current.purchases.filter((purchase) => purchase.item === name);
+  const purchasesByRow = new Map(newPurchases.map((purchase) => [purchase.row, purchase]));
+  if (purchasesByRow.size !== newPurchases.length || new Set(oldPurchases.map((purchase) => purchase.row)).size !== oldPurchases.length) problems.push("Resmas: hay compras con filas repetidas.");
+  for (const purchase of oldPurchases) {
+    const updated = purchasesByRow.get(purchase.row);
+    if (!updated || updated.purchased_at !== purchase.purchased_at || updated.quantity !== purchase.quantity) {
+      problems.push(`Resmas: cambió o desapareció la compra ${purchase.row}; revisar el historial.`);
+    }
+  }
+  for (const [label, value] of Object.entries({ resmasIniciales: starting.paper, ganchosIniciales: starting.hooks, resmasObservadas: observed.paper, ganchosObservados: observed.hooks })) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) problems.push(`${label}: conteo físico inválido.`);
+  }
+  const paper = starting.paper + purchaseTotal(current) - purchaseTotal(previous) - (sold(newSales) - sold(oldSales));
+  const hooks = starting.hooks + (newHooks.bought - oldHooks.bought) - (newHooks.sold - oldHooks.sold)
+    - (newHooks.serviceUse - oldHooks.serviceUse) - (newHooks.internalUse - oldHooks.internalUse);
+  if (paper !== observed.paper) problems.push(`Resmas: calculadas ${paper}, contadas ${observed.paper}.`);
+  if (hooks !== observed.hooks) problems.push(`Ganchos: calculados ${hooks}, contados ${observed.hooks}.`);
+  return { problems, paper, hooks };
+}
+
 function reconcileInvestments(data) {
   const problems = [];
   const source = data.source_sheets?.investment;
@@ -157,6 +306,8 @@ if (require.main === module) {
     const data = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
     const result = reconcile(data);
     result.problems.push(...reconcilePhysicalStock(data).problems);
+    result.problems.push(...reconcileHookStock(data).problems);
+    result.problems.push(...getCashTransfers(data).problems);
     const investment = reconcileInvestments(data);
     result.problems.push(...investment.problems);
     console.log(`Acuerdos: ${result.agreements} | abonos: ${result.payments} | ventas automáticas: ${result.automaticSales} | medios de caja: ${result.cashMethods}`);
@@ -170,4 +321,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { reconcile, reconcilePhysicalStock, reconcileInvestments };
+module.exports = { reconcile, reconcilePhysicalStock, reconcileHookStock, comparePhysicalStock, reconcileInvestments, getCashTransfers };

@@ -2,13 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StockInvestments from "./StockInvestments";
+import StockLedger from "./StockLedger";
 
 const SECTIONS = [
   { key: "summary", label: "Resumen" },
   { key: "catalog", label: "Catálogo" },
   { key: "sales", label: "Ventas" },
   { key: "purchases", label: "Compras" },
+  { key: "agreements", label: "Abonos" },
+  { key: "expenses", label: "Gastos" },
+  { key: "cash", label: "Caja" },
   { key: "investments", label: "Inversión" },
+  { key: "references", label: "Referencia" },
   { key: "history", label: "Historial" },
 ];
 
@@ -40,6 +45,8 @@ export default function StockTab({ projectId }) {
   const [purchase, setPurchase] = useState({ itemId: "", purchasedAt: today(), quantity: "", totalCost: "", supplier: "", paymentMethod: "Efectivo", invoice: "" });
   const [adjust, setAdjust] = useState({ itemId: "", adjustedAt: today(), quantity: "", reason: "" });
   const [allowed, setAllowed] = useState(null);
+  const [historySales, setHistorySales] = useState(null);
+  const [historyError, setHistoryError] = useState("");
 
   const reload = useCallback(async (target = month) => {
     const response = await fetch(`/api/admin/project-stock?projectId=${encodeURIComponent(projectId)}&month=${target}`);
@@ -54,6 +61,21 @@ export default function StockTab({ projectId }) {
     reload().catch((failure) => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [reload]);
+
+  useEffect(() => {
+    if (section !== "history") return;
+    let active = true;
+    setHistorySales(null);
+    setHistoryError("");
+    fetch(`/api/admin/project-stock-history?projectId=${encodeURIComponent(projectId)}&month=${encodeURIComponent(month)}`)
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || "No se pudo cargar el historial de ventas.");
+        if (active) setHistorySales(result.sales);
+      })
+      .catch((failure) => { if (active) setHistoryError(failure.message); });
+    return () => { active = false; };
+  }, [projectId, month, section]);
 
   async function submit(payload, message) {
     setBusy(true);
@@ -273,8 +295,19 @@ export default function StockTab({ projectId }) {
 
         {section === "investments" && <StockInvestments projectId={projectId} />}
 
+        {["agreements", "expenses", "cash", "references"].includes(section) && <StockLedger projectId={projectId} section={section} />}
+
         {section === "history" && (
           <>
+            <h3 className="wa-subtitle">Ventas históricas de {month}</h3>
+            <p className="helper-text">Registros originales del libro; no modifican el catálogo ni el stock vigente. Los cobros de ventas por acuerdos se registran mediante abonos.</p>
+            {historyError && <p className="form-message project-error" role="alert">{historyError}</p>}
+            {!historyError && !historySales && <p className="empty-state">Cargando ventas históricas...</p>}
+            {historySales?.length > 0 && (
+              <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Fecha</th><th>Descripción original</th><th>Cant.</th><th>Total</th><th>Medio</th><th>Nota</th></tr></thead>
+                <tbody>{historySales.map((row) => <tr key={`${row.origin}-${row.source_row}`}><td>{row.sold_at}</td><td>{row.item_name}</td><td>{qty(row.quantity)}</td><td>{money(row.total)}</td><td>{row.payment_method}</td><td>{row.note}</td></tr>)}</tbody></table></div>
+            )}
+            {historySales?.length === 0 && <p className="empty-state">Sin ventas históricas en este mes.</p>}
             <h3 className="wa-subtitle">Ajustes de inventario</h3>
             <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Cantidad</th><th>Motivo</th><th>Registró</th></tr></thead>
               <tbody>{data.adjustments.map((row) => <tr key={row.id}><td>{row.adjusted_at}</td><td>{row.item_name}</td><td>{qty(row.quantity)}</td><td>{row.reason}</td><td>{row.created_by_name || "Importación"}</td></tr>)}</tbody></table></div>

@@ -1,4 +1,4 @@
-const { reconcile, reconcilePhysicalStock, reconcileInvestments } = require("../../scripts/reconcile-gda-stock.cjs");
+const { reconcile, reconcilePhysicalStock, reconcileHookStock, comparePhysicalStock, reconcileInvestments, getCashTransfers } = require("../../scripts/reconcile-gda-stock.cjs");
 
 function fixture() {
   const payment = Array(28).fill(null);
@@ -73,24 +73,98 @@ test("reconcilia las resmas sin repetir la venta y rechaza duplicar la compra", 
     paper: { purchaseQuantity: 10, officeUse: 1, physicalStock: 8, unexplainedEarlierConsumption: 7 },
   });
 
-  test("mantiene los insumos fuera del total de aportes y detecta discrepancias", () => {
-    const record = Array(14).fill(null);
-    Object.assign(record, { 0: "2026-12-03T00:00:00", 1: "Socio", 2: "Dinero", 3: "Aporte", 4: 100, 7: "I-1", 8: "Insumo", 10: 2, 11: 30, 12: 60 });
-    const data = { source_sheets: { investment: [
-      { row: 5, cells: ["Total", 100] },
-      { row: 6, cells: ["Número", 1] },
-      { row: 36, cells: record },
-    ] } };
-    expect(reconcileInvestments(data)).toEqual({ problems: [], investments: 1, supplies: 1 });
-    data.source_sheets.investment[0].cells[1] = 160;
-    expect(reconcileInvestments(data).problems).toContain("Inversión: el total o número de aportes no coincide.");
-    record[11] = null;
-    record[12] = null;
-    data.source_sheets.investment[0].cells[1] = 100;
-    expect(reconcileInvestments(data).problems).toEqual([]);
-  });
   data.purchases.push({ item: name });
   expect(reconcilePhysicalStock(data).problems).toEqual(expect.arrayContaining([
     expect.stringContaining("la instantánea cambió"),
   ]));
+});
+
+test("mantiene los insumos fuera del total de aportes y detecta discrepancias", () => {
+  const record = Array(14).fill(null);
+  Object.assign(record, { 0: "2026-12-03T00:00:00", 1: "Socio", 2: "Dinero", 3: "Aporte", 4: 100, 7: "I-1", 8: "Insumo", 10: 2, 11: 30, 12: 60 });
+  const data = { source_sheets: { investment: [
+    { row: 5, cells: ["Total", 100] },
+    { row: 6, cells: ["Número", 1] },
+    { row: 36, cells: record },
+  ] } };
+  expect(reconcileInvestments(data)).toEqual({ problems: [], investments: 1, supplies: 1 });
+  data.source_sheets.investment[0].cells[1] = 160;
+  expect(reconcileInvestments(data).problems).toContain("Inversión: el total o número de aportes no coincide.");
+  record[11] = null;
+  record[12] = null;
+  data.source_sheets.investment[0].cells[1] = 100;
+  expect(reconcileInvestments(data).problems).toEqual([]);
+});
+
+test("reconcilia el control de ganchos con el corte, ventas y consumos", () => {
+  const name = "Gancho legajador plástico x20 Rank";
+  const data = {
+    items: [{ code: "000016", name, initial_stock: 53 }],
+    sales: [
+      { item: name, sold_at: "2026-11-04", quantity: 4 },
+      { item: name, sold_at: "2026-11-11", quantity: 18 },
+    ],
+    automatic_sales: [],
+    purchases: [],
+    source_sheets: { hooks: [
+      ...Object.entries({ 4: 1, 5: 28, 6: 20, 7: 48, 8: "2026-11-11", 9: 18, 10: 6, 11: 1, 12: 0, 13: 23, 14: -1 })
+        .map(([row, value]) => ({ row: Number(row), cells: ["", value] })),
+      { row: 20, cells: ["Informe", 2, 3, 6] },
+      { row: 41, cells: ["2026-11-11", "Entrega", 1, ""] },
+    ] },
+  };
+  expect(reconcileHookStock(data).problems).toEqual([]);
+  data.source_sheets.hooks.find(({ row }) => row === 41).cells[2] = 2;
+  expect(reconcileHookStock(data).problems).toContain("Ganchos: el consumo interno no coincide.");
+  data.sales[1].quantity = 19;
+  expect(reconcileHookStock(data).problems).toContain("Ganchos: las ventas desde el corte no coinciden.");
+});
+
+test("conserva traslados vinculados a egresos y retiros separados", () => {
+  const linked = ["2026-11-28", "Egreso", "Retiro", "Efectivo", 100, "", null, "001", "Completado", "2026-11-28", "2026-11-29", 100];
+  const separate = [null, null, null, null, null, null, 50, "002", "Pendiente", "2026-12-01", null, 50];
+  const data = { source_sheets: { cash: [{ row: 26, cells: linked }, { row: 27, cells: separate }] } };
+  const result = getCashTransfers(data);
+  expect(result.problems).toEqual([]);
+  expect(result.transfers).toEqual([
+    { row: 26, movementRow: 26, withdrawnAt: "2026-11-28", confirmedAt: "2026-11-29", amount: 100, reference: "001", status: "Completado" },
+    { row: 27, movementRow: null, withdrawnAt: "2026-12-01", confirmedAt: null, amount: 50, reference: "002", status: "Pendiente" },
+  ]);
+  linked[4] = 90;
+  separate[11] = 40;
+  expect(getCashTransfers(data).problems).toEqual(expect.arrayContaining([
+    expect.stringContaining("movimiento de caja incompatible"),
+    expect.stringContaining("retiro distinto del importe"),
+  ]));
+});
+
+test("compara conteos físicos entre cortes sin ocultar una diferencia de ganchos", () => {
+  const hookName = "Gancho legajador plástico x20 Rank";
+  const paperName = "Resma carta 70 g/m² marfil";
+  const snapshot = (hookSales, serviceUse, paperSales) => ({
+    items: [{ code: "000016", name: hookName, initial_stock: 53 }],
+    sales: [
+      { row: 1, item: hookName, sold_at: "2026-11-04", quantity: 4 },
+      { row: 2, item: hookName, sold_at: "2026-11-11", quantity: hookSales },
+      ...paperSales,
+    ],
+    automatic_sales: [],
+    purchases: [],
+    source_sheets: { hooks: [
+      ...Object.entries({ 4: 1, 5: 28, 6: 20, 7: 48, 8: "2026-11-11", 9: hookSales, 10: serviceUse, 11: 1, 12: 0, 13: 48 - hookSales - serviceUse - 1, 14: -1 })
+        .map(([row, value]) => ({ row: Number(row), cells: ["", value] })),
+      { row: 20, cells: ["Informe", 2, 0, serviceUse] },
+      { row: 41, cells: ["2026-11-11", "Entrega", 1, ""] },
+    ] },
+  });
+  const oldSale = { row: 3, item: paperName, sold_at: "2026-12-03", quantity: 1 };
+  const previous = snapshot(18, 6, [oldSale]);
+  const current = snapshot(40, 8, [{ ...oldSale }, { row: 4, item: paperName, sold_at: "2026-12-07", quantity: 1 }]);
+  const result = comparePhysicalStock(previous, current, { paper: 8, hooks: 23 }, { paper: 7, hooks: 1 });
+  expect(result.paper).toBe(7);
+  expect(result.hooks).toBe(-1);
+  expect(result.problems).toContain("Ganchos: calculados -1, contados 1.");
+  current.sales.find((sale) => sale.row === 3).quantity = 2;
+  expect(comparePhysicalStock(previous, current, { paper: 8, hooks: 23 }, { paper: 7, hooks: 1 }).problems)
+    .toContain("Resmas: cambió o desapareció la venta sale:3; revisar el historial.");
 });

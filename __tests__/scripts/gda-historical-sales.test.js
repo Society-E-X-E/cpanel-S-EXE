@@ -1,0 +1,27 @@
+const { historicalSales } = require("../../scripts/gda-historical-sales.cjs");
+
+function sale(overrides = {}) {
+  const cells = Array(14).fill(null);
+  cells[7] = 100;
+  return {
+    row: 5, sold_at: "2026-12-03", item: "Servicio histórico", quantity: 1,
+    unit_price: 100, discount: 0, payment_method: "Efectivo", note: "",
+    source_cells: cells, ...overrides,
+  };
+}
+
+test("preserva el nombre y las celdas originales sin buscar el catálogo", () => {
+  const original = sale({ item: "Precontractual – Básico" });
+  const rows = historicalSales({ sales: [original], automatic_sales: [sale({ row: 2003, payment_method: "Abonos" })] });
+  expect(rows).toHaveLength(2);
+  expect(rows[0].item).toBe("Precontractual – Básico");
+  expect(rows[0].source_cells).toEqual(original.source_cells);
+  expect(rows[1].origin).toBe("agreement");
+});
+
+test("rechaza datos inválidos y filas duplicadas en el mismo origen", () => {
+  expect(() => historicalSales({ sales: [sale(), sale()], automatic_sales: [] })).toThrow("repetida");
+  expect(() => historicalSales({ sales: [sale({ sold_at: "2026-02-31" })], automatic_sales: [] })).toThrow("inválida");
+  expect(() => historicalSales({ sales: [sale({ source_cells: [] })], automatic_sales: [] })).toThrow("inválida");
+  expect(historicalSales({ sales: [sale()], automatic_sales: [sale()] })).toHaveLength(2);
+});

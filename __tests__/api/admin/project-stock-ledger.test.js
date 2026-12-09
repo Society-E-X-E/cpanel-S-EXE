@@ -1,0 +1,46 @@
+import { createMockReq, createMockRes } from "../../helpers";
+
+const mockQuery = jest.fn();
+jest.mock("../../../lib/db", () => ({
+  __esModule: true,
+  default: { query: (...args) => mockQuery(...args) },
+}));
+jest.mock("../../../lib/session", () => ({
+  getCurrentUser: jest.fn(),
+  respondUnauthorized: jest.fn((res) => res.status(401).json({ status: "error" })),
+}));
+
+import handler from "../../../pages/api/admin/project-stock-ledger";
+import { getCurrentUser } from "../../../lib/session";
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  getCurrentUser.mockResolvedValue({ id: 8, role: "moderator" });
+});
+
+test("no expone registros de stock sin acceso específico", async () => {
+  mockQuery.mockResolvedValueOnce({ rows: [] });
+  const res = createMockRes();
+  await handler(createMockReq({ query: { projectId: 3, section: "agreements" } }), res);
+  expect(res.statusCode).toBe(404);
+  expect(mockQuery).toHaveBeenCalledTimes(1);
+});
+
+test("devuelve acuerdos y abonos solo del proyecto autorizado", async () => {
+  mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] })
+    .mockResolvedValueOnce({ rows: [{ code: "AB-1", total: 100, paid: 40 }] })
+    .mockResolvedValueOnce({ rows: [{ code: "AB-1", amount: 40 }] });
+  const res = createMockRes();
+  await handler(createMockReq({ query: { projectId: 3, section: "agreements" } }), res);
+  expect(res.statusCode).toBe(200);
+  expect(res.body.tables).toHaveLength(2);
+  expect(res.body.tables[0][0].paid).toBe(40);
+  expect(mockQuery.mock.calls.slice(1).map((call) => call[1])).toEqual([[3], [3]]);
+});
+
+test("rechaza secciones no permitidas sin consultar datos", async () => {
+  const res = createMockRes();
+  await handler(createMockReq({ query: { projectId: 3, section: "constructor" } }), res);
+  expect(res.statusCode).toBe(400);
+  expect(mockQuery).not.toHaveBeenCalled();
+});
