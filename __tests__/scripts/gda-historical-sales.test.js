@@ -1,4 +1,5 @@
 const { historicalSales } = require("../../scripts/gda-historical-sales.cjs");
+const { extractHistory } = require("../../scripts/import-gda-history.cjs");
 
 function sale(overrides = {}) {
   const cells = Array(14).fill(null);
@@ -24,4 +25,13 @@ test("rechaza datos inválidos y filas duplicadas en el mismo origen", () => {
   expect(() => historicalSales({ sales: [sale({ sold_at: "2026-02-31" })], automatic_sales: [] })).toThrow("inválida");
   expect(() => historicalSales({ sales: [sale({ source_cells: [] })], automatic_sales: [] })).toThrow("inválida");
   expect(historicalSales({ sales: [sale()], automatic_sales: [sale()] })).toHaveLength(2);
+});
+
+test("comprueba los totales originales sin sumar ventas automáticas a ventas directas", () => {
+  const data = { sales: [sale()], automatic_sales: [sale({ row: 2003, payment_method: "Abonos" })] };
+  const result = extractHistory(data);
+  expect(result.map((row) => row.origin)).toEqual(["agreement", "sheet"]);
+  expect(result[0].cells).toEqual(data.automatic_sales[0].source_cells);
+  data.sales[0].discount = 1;
+  expect(() => extractHistory(data)).toThrow("no coincide con Sheets");
 });

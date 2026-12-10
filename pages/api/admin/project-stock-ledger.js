@@ -4,9 +4,9 @@ import { stockAccessSql } from "../../../lib/projectAccess";
 
 const QUERIES = {
   agreements: [
-    `SELECT a.id, a.code, a.holder, i.name AS item_name, a.quantity::float8 AS quantity,
+    `SELECT a.id, a.code, a.holder, COALESCE(NULLIF(a.source_item_name, ''), i.name) AS item_name, a.quantity::float8 AS quantity,
        a.total_agreed::float8 AS total, COALESCE(sum(p.amount) FILTER (WHERE p.voided_at IS NULL), 0)::float8 AS paid
-     FROM stock_agreements a JOIN stock_items i ON i.id = a.item_id AND i.project_id = a.project_id
+     FROM stock_agreements a LEFT JOIN stock_items i ON i.id = a.item_id AND i.project_id = a.project_id
      LEFT JOIN stock_payments p ON p.agreement_id = a.id AND p.project_id = a.project_id
      WHERE a.project_id = $1 GROUP BY a.id, i.name ORDER BY a.code`,
     `SELECT p.id, a.code, to_char(p.paid_at, 'YYYY-MM-DD') AS date, p.amount::float8 AS amount,
