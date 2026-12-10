@@ -175,6 +175,7 @@ export default function StockTab({ projectId }) {
 
         {section === "summary" && (
           <>
+            <p className="helper-text">Las ventas y utilidades de este resumen solo incluyen movimientos operativos; consulta las ventas importadas en Historial.</p>
             <div className="stock-cards">
               <div className="stock-card"><span>Ventas del mes</span><strong>{money(summary.sales)}</strong><small>{summary.salesCount} registros</small></div>
               <div className="stock-card"><span>Productos / servicios</span><strong>{money(summary.products)}</strong><small>Servicios: {money(summary.services)}</small></div>
@@ -194,12 +195,13 @@ export default function StockTab({ projectId }) {
             <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Mes</th><th>Ventas</th><th>Costo</th><th>Utilidad bruta</th><th>Compras</th></tr></thead>
               <tbody>{summary.yearly.map((row) => <tr key={row.month} className={row.month === month ? "is-current" : ""}><td>{row.label}</td><td>{money(row.sales)}</td><td>{money(row.cost)}</td><td>{money(row.profit)}</td><td>{money(row.purchases)}</td></tr>)}
                 <tr className="stock-total"><td>Total año</td><td>{money(summary.yearTotals.sales)}</td><td /><td>{money(summary.yearTotals.profit)}</td><td>{money(summary.yearTotals.purchases)}</td></tr></tbody></table></div>
-            <p className="helper-text">Los gastos, abonos y la caja llegan en la siguiente fase; aquí la utilidad es bruta (ventas − costo de lo vendido).</p>
+            <p className="helper-text">La utilidad es bruta (ventas operativas − costo de lo vendido); no incluye gastos ni abonos.</p>
           </>
         )}
 
         {section === "catalog" && (
           <>
+            <p className="helper-text">El costo promedio parte del stock inicial registrado y las compras posteriores; las compras históricas incluidas en ese corte no se suman de nuevo.</p>
             <div className="project-actions">
               <input aria-label="Buscar en el catálogo" placeholder="Buscar por código, nombre o categoría" value={search} onChange={(event) => setSearch(event.target.value)} />
               <button type="button" className="button-primary" onClick={() => setItemDraft({ ...emptyItem })}>Nuevo artículo</button>
@@ -275,10 +277,11 @@ export default function StockTab({ projectId }) {
               <button className="button-primary" disabled={busy} type="submit">Registrar compra</button>
             </form>
             <h3 className="wa-subtitle">Compras de {month}</h3>
+            <p className="helper-text">Las compras históricas incluidas en el stock inicial se muestran aquí sin volver a sumar sus unidades o costos al inventario.</p>
             <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Cant.</th><th>Costo total</th><th>Proveedor</th><th>Medio</th><th>Factura</th><th /></tr></thead>
               <tbody>{data.purchases.map((row) => (
-                <tr key={row.id} className={row.voided_at ? "is-void" : ""}><td>{row.purchased_at}</td><td>{row.item_name}</td><td>{qty(row.quantity)}</td><td>{money(row.total_cost)}</td><td>{row.supplier}</td><td>{row.payment_method}</td><td>{row.voided_at ? `Anulada: ${row.void_reason}` : row.invoice}</td>
-                  <td>{!row.voided_at && <button type="button" className="button-danger" disabled={busy} onClick={() => voidMovement("voidPurchase", "purchaseId", row.id, `la compra de ${row.item_name}`)}>Anular</button>}</td></tr>
+                <tr key={row.id} className={row.voided_at ? "is-void" : ""}><td>{row.purchased_at}</td><td>{row.item_name}</td><td>{qty(row.quantity)}</td><td>{money(row.total_cost)}</td><td>{row.supplier}</td><td>{row.payment_method}</td><td>{row.voided_at ? `Anulada: ${row.void_reason}` : <>{row.invoice}{row.included_in_opening && <small>Incluida en stock inicial</small>}</>}</td>
+                  <td>{!row.voided_at && !row.included_in_opening && <button type="button" className="button-danger" disabled={busy} onClick={() => voidMovement("voidPurchase", "purchaseId", row.id, `la compra de ${row.item_name}`)}>Anular</button>}</td></tr>
               ))}</tbody></table></div>
             {!data.purchases.length && <p className="empty-state">No hay compras en este mes.</p>}
             <form className="form-stack stock-form" onSubmit={saveAdjustment}>

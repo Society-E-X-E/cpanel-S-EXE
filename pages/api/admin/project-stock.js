@@ -47,7 +47,7 @@ async function loadAll(projectId) {
       FROM stock_sales s LEFT JOIN staff_users u ON u.id = s.created_by
       WHERE s.project_id = $1 ORDER BY s.sold_at DESC, s.created_at DESC`, [projectId]),
     db.query(`SELECT r.id, r.item_id, to_char(r.purchased_at, 'YYYY-MM-DD') AS purchased_at, r.quantity::float8 AS quantity,
-      r.total_cost::float8 AS total_cost, r.supplier, r.payment_method, r.invoice, r.created_at, r.voided_at, r.void_reason,
+      r.total_cost::float8 AS total_cost, r.supplier, r.payment_method, r.invoice, r.included_in_opening, r.created_at, r.voided_at, r.void_reason,
       u.username AS created_by_name
       FROM stock_purchases r LEFT JOIN staff_users u ON u.id = r.created_by
       WHERE r.project_id = $1 ORDER BY r.purchased_at DESC, r.created_at DESC`, [projectId]),
@@ -203,8 +203,14 @@ export default async function handler(req, res) {
       if (!uuid(targetId) || !text(body.reason, 300, true)) return fail(400, "Indica el movimiento y el motivo de la anulación.");
       const { rows } = await db.query(`UPDATE ${sale ? "stock_sales" : "stock_purchases"}
         SET voided_at = now(), voided_by = $3, void_reason = $4
-        WHERE project_id = $1 AND id = $2 AND voided_at IS NULL RETURNING id`, [projectId, targetId, actor.id, clean(body.reason)]);
-      if (!rows.length) return fail(404, "El movimiento ya fue anulado o no existe.");
+        WHERE project_id = $1 AND id = $2 AND voided_at IS NULL ${sale ? "" : "AND NOT included_in_opening"} RETURNING id`, [projectId, targetId, actor.id, clean(body.reason)]);
+      if (!rows.length) {
+        if (!sale) {
+          const protectedPurchase = await db.query("SELECT 1 FROM stock_purchases WHERE project_id = $1 AND id = $2 AND included_in_opening AND voided_at IS NULL", [projectId, targetId]);
+          if (protectedPurchase.rows.length) return fail(409, "La compra histórica está incluida en el stock inicial y no puede anularse directamente.");
+        }
+        return fail(404, "El movimiento ya fue anulado o no existe.");
+      }
       await audit(projectId, actor.id, "void", sale ? "sale" : "purchase", targetId, { reason: clean(body.reason) });
       return res.status(200).json({ status: "ok" });
     }

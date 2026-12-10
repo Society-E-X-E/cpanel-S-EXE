@@ -19,6 +19,24 @@ describe("stock", () => {
     expect(item.avg_cost).toBeNull();
   });
 
+  test("una compra histórica incluida en el corte no duplica stock ni costo, pero sí figura en compras", () => {
+    const purchases = [
+      { item_id: 1, quantity: 10, total_cost: 150000, included_in_opening: true, purchased_at: "2026-12-01" },
+      { item_id: 1, quantity: 2, total_cost: 40000, included_in_opening: false, purchased_at: "2026-12-11" },
+    ];
+    const items = computeItems([product({ initial_stock: 6, initial_cost: 15000 })], purchases, []);
+    expect(items[0].stock).toBe(8);
+    expect(items[0].avg_cost).toBe(16250);
+    expect(summarize(items, [], purchases, "2026-12").purchases).toBe(190000);
+  });
+
+  test("conserva el costo de referencia de un producto agotado al abrir el inventario", () => {
+    const [item] = computeItems([product({ initial_stock: 0, initial_cost: 350 })], [], []);
+    expect(item.avg_cost).toBe(350);
+    expect(item.inventory_value).toBe(0);
+    expect(item.status).toBe("AGOTADO");
+  });
+
   test("estados AGOTADO y REPONER; ajustes cuentan; anuladas no", () => {
     const sales = [{ item_id: 1, quantity: 8 }, { item_id: 1, quantity: 5, voided_at: "2025-01-01" }];
     expect(computeItems([product()], [], sales)[0].status).toBe("REPONER");
