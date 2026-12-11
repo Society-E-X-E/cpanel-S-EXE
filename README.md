@@ -23,6 +23,8 @@ La configuración de Amazon SES, verificación de correo y recuperación de cont
 
 La sección Referencia muestra los valores del corte importado de Sheets por hoja, fila y columna. El archivo Excel original también se conserva en la base de datos; sus fórmulas no se ejecutan en esta vista. La importación histórica no crea ventas, compras ni otros movimientos operativos.
 
+Caja calcula saldos por medio a partir del saldo inicial y los movimientos importados y operativos. Las ventas automáticas de acuerdos no se suman a los abonos, y la compra histórica de resmas se presenta como compra en vez de gasto. Registrar movimientos y cierres desde Caja todavía no está disponible.
+
 ## Campañas de WhatsApp
 
 Un administrador puede activar el módulo en la configuración de un proyecto. Sus miembros podrán preparar campañas, editar la respuesta y crear enlaces distintos por publicación; todos los enlaces de una misma campaña comparten la respuesta. El número y el texto prellenado de cada enlace quedan fijados al crearlo.

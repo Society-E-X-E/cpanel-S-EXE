@@ -177,6 +177,8 @@ export default function StockTab({ projectId }) {
           <>
             <p className="helper-text">Las ventas y utilidades de este resumen solo incluyen movimientos operativos; consulta las ventas importadas en Historial.</p>
             <div className="stock-cards">
+              <div className="stock-card"><span>Dinero en efectivo</span><strong>{money(summary.cash?.cash)}</strong><small>Según movimientos de caja</small></div>
+              <div className="stock-card"><span>Dinero total</span><strong>{money(summary.cash?.total)}</strong><small>Todos los medios de pago</small></div>
               <div className="stock-card"><span>Ventas del mes</span><strong>{money(summary.sales)}</strong><small>{summary.salesCount} registros</small></div>
               <div className="stock-card"><span>Productos / servicios</span><strong>{money(summary.products)}</strong><small>Servicios: {money(summary.services)}</small></div>
               <div className="stock-card"><span>Costo de lo vendido</span><strong>{money(summary.cost)}</strong><small>Utilidad bruta: {money(summary.profit)}</small></div>

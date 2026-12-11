@@ -1,6 +1,7 @@
 import db from "../../../lib/db";
 import { getCurrentUser, respondUnauthorized } from "../../../lib/session";
 import { stockAccessSql } from "../../../lib/projectAccess";
+import cash from "../../../lib/stock-cash.cjs";
 
 const QUERIES = {
   agreements: [
@@ -29,6 +30,8 @@ const QUERIES = {
     `SELECT id, to_char(closed_at, 'YYYY-MM-DD') AS date, counted_cash::float8 AS counted,
        expected_cash::float8 AS expected, difference::float8 AS difference, result
      FROM stock_cash_closings WHERE project_id = $1 ORDER BY closed_at DESC`,
+    cash.CASH_SETTINGS_QUERY,
+    cash.CASH_FLOWS_QUERY,
   ],
   references: [
     `SELECT sheet, row_number, cells FROM stock_reference_sheets WHERE project_id = $1
@@ -55,5 +58,11 @@ export default async function handler(req, res) {
   const access = await db.query(`SELECT p.id FROM projects p WHERE p.id = $1 AND ${stockAccessSql}`, [projectId, actor.id]);
   if (!access.rows.length) return res.status(404).json({ status: "error", message: "Módulo no disponible o sin acceso." });
   const results = await Promise.all(QUERIES[section].map((query) => db.query(query, [projectId])));
-  return res.status(200).json({ status: "ok", tables: results.map((result) => result.rows) });
+  const tables = results.map((result) => result.rows);
+  if (section === "cash") {
+    const settings = tables[3][0] || null;
+    return res.status(200).json({ status: "ok", tables: tables.slice(0, 3), settings,
+      balances: cash.computeCashBalances(settings, tables[4]) });
+  }
+  return res.status(200).json({ status: "ok", tables });
 }

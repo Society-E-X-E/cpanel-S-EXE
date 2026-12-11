@@ -55,3 +55,19 @@ test("devuelve el corte histórico completo únicamente tras comprobar acceso al
   expect(res.body.tables[1][0].sheets[0].rows[0]).toEqual({ row: 3, cells: ["Dato", null, 2] });
   expect(mockQuery.mock.calls.slice(1).map((call) => call[1])).toEqual([[3], [3]]);
 });
+
+test("calcula saldos de caja solo para el proyecto autorizado", async () => {
+  mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [{ opening_date: "2026-10-13", opening_balances: {
+      Efectivo: 20000, Nequi: 0, "Llave Bre-b": 0, QR: 0,
+    } }] })
+    .mockResolvedValueOnce({ rows: [{ method: "Efectivo", kind: "collections", amount: 5500 }] });
+  const res = createMockRes();
+  await handler(createMockReq({ query: { projectId: 3, section: "cash" } }), res);
+  expect(res.body.balances[0].balance).toBe(25500);
+  expect(res.body.tables).toHaveLength(3);
+  expect(mockQuery.mock.calls.slice(1).map((call) => call[1])).toEqual([[3], [3], [3], [3], [3]]);
+});

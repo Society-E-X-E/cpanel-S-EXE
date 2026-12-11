@@ -44,7 +44,7 @@ export default function StockLedger({ projectId, section }) {
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || "No se pudo cargar la sección.");
-        if (active) setData(result.tables);
+        if (active) setData(result);
       })
       .catch((failure) => { if (active) setError(failure.message); });
     return () => { active = false; };
@@ -53,16 +53,17 @@ export default function StockLedger({ projectId, section }) {
   if (error) return <p className="form-message project-error" role="alert">{error}</p>;
   if (!data) return <p className="empty-state">Cargando registros...</p>;
 
+  const tables = data.tables;
   if (section === "agreements") return (
     <>
       <p className="helper-text">Consulta histórica; el registro y edición de acuerdos y abonos aún no están disponibles.</p>
-      <Table title="Acuerdos" rows={data[0]} empty="No hay acuerdos registrados." columns={[
+      <Table title="Acuerdos" rows={tables[0]} empty="No hay acuerdos registrados." columns={[
         { label: "ID", value: (row) => row.code }, { label: "Titular", value: (row) => row.holder },
         { label: "Artículo", value: (row) => row.item_name }, { label: "Cantidad", value: (row) => row.quantity },
         { label: "Total", value: (row) => money(row.total) }, { label: "Abonado", value: (row) => money(row.paid) },
         { label: "Pendiente", value: (row) => money(row.total - row.paid) },
       ]} />
-      <Table title="Abonos" rows={data[1]} empty="No hay abonos registrados." columns={[
+      <Table title="Abonos" rows={tables[1]} empty="No hay abonos registrados." columns={[
         { label: "Fecha", value: (row) => row.date }, { label: "Acuerdo", value: (row) => row.code },
         { label: "Valor", value: (row) => money(row.amount) }, { label: "Medio", value: (row) => row.payment_method },
         { label: "Nota", value: (row) => row.note },
@@ -72,7 +73,7 @@ export default function StockLedger({ projectId, section }) {
   if (section === "expenses") return (
     <>
       <p className="helper-text">Consulta histórica de gastos; el registro y edición aún no están disponibles.</p>
-      <Table title="Gastos" rows={data[0]} empty="No hay gastos registrados." columns={[
+      <Table title="Gastos" rows={tables[0]} empty="No hay gastos registrados." columns={[
         { label: "Fecha", value: (row) => row.date }, { label: "Categoría", value: (row) => row.category },
         { label: "Descripción", value: (row) => row.description }, { label: "Valor", value: (row) => money(row.amount) },
         { label: "Medio", value: (row) => row.payment_method }, { label: "Nota", value: (row) => row.note },
@@ -81,18 +82,30 @@ export default function StockLedger({ projectId, section }) {
   );
   if (section === "cash") return (
     <>
-      <p className="helper-text">Consulta histórica de movimientos, traslados y cierres. Los saldos y el registro de movimientos aún no están disponibles.</p>
-      <Table title="Otros movimientos" rows={data[0]} empty="No hay movimientos registrados." columns={[
+      <p className="helper-text">Saldos calculados con ventas directas históricas y operativas, abonos, compras, gastos y movimientos. Las ventas de acuerdos no se cobran dos veces. El registro de movimientos aún no está disponible.</p>
+      {data.balances ? (
+        <>
+          <p className="helper-text">Fecha informativa del saldo inicial: {data.settings.opening_date}. La compra histórica de resmas se muestra como compra, no como gasto.</p>
+          <Table title="Saldos por medio de pago" rows={data.balances.map((row) => ({ ...row, id: row.method }))} empty="No hay saldos configurados." columns={[
+            { label: "Medio", value: (row) => row.method }, { label: "Inicial", value: (row) => money(row.opening) },
+            { label: "Cobros", value: (row) => money(row.collections) }, { label: "Compras", value: (row) => money(row.purchases) },
+            { label: "Gastos", value: (row) => money(row.expenses) }, { label: "Otros ingresos", value: (row) => money(row.otherIncome) },
+            { label: "Otros egresos", value: (row) => money(row.otherExpense) }, { label: "Saldo", value: (row) => money(row.balance) },
+          ]} />
+          <p className="helper-text">Saldo total: {money(data.balances.reduce((sum, row) => sum + row.balance, 0))}</p>
+        </>
+      ) : <p className="empty-state">No hay saldos iniciales de caja configurados.</p>}
+      <Table title="Otros movimientos" rows={tables[0]} empty="No hay movimientos registrados." columns={[
         { label: "Fecha", value: (row) => row.date }, { label: "Tipo", value: (row) => row.kind },
         { label: "Concepto", value: (row) => row.concept }, { label: "Medio", value: (row) => row.payment_method },
         { label: "Valor", value: (row) => money(row.amount) }, { label: "Nota", value: (row) => row.note },
       ]} />
-      <Table title="Traslados a Nequi" rows={data[1]} empty="No hay traslados registrados." columns={[
+      <Table title="Traslados a Nequi" rows={tables[1]} empty="No hay traslados registrados." columns={[
         { label: "Retiro", value: (row) => row.date }, { label: "Confirmación", value: (row) => row.confirmed_at || "—" },
         { label: "Referencia", value: (row) => row.reference }, { label: "Estado", value: (row) => row.status },
         { label: "Valor", value: (row) => money(row.amount) },
       ]} />
-      <Table title="Cierres de caja" rows={data[2]} empty="No hay cierres registrados." columns={[
+      <Table title="Cierres de caja" rows={tables[2]} empty="No hay cierres registrados." columns={[
         { label: "Fecha", value: (row) => row.date }, { label: "Contado", value: (row) => money(row.counted) },
         { label: "Según registros", value: (row) => money(row.expected) }, { label: "Diferencia", value: (row) => money(row.difference) },
         { label: "Resultado", value: (row) => row.result },
@@ -100,7 +113,7 @@ export default function StockLedger({ projectId, section }) {
     </>
   );
 
-  const snapshot = data[1]?.[0];
+  const snapshot = tables[1]?.[0];
   if (snapshot) {
     const sheets = snapshot.sheets;
     const selected = sheets.find((item) => item.name === sheet) || sheets[0];
@@ -141,9 +154,9 @@ export default function StockLedger({ projectId, section }) {
     );
   }
 
-  const sheets = [...new Set(data[0].map((row) => row.sheet))];
+  const sheets = [...new Set(tables[0].map((row) => row.sheet))];
   const selected = sheets.includes(sheet) ? sheet : sheets[0];
-  const rows = data[0].filter((row) => row.sheet === selected);
+  const rows = tables[0].filter((row) => row.sheet === selected);
   return (
     <>
       <h3 className="wa-subtitle">Hojas de referencia</h3>

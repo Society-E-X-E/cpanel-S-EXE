@@ -3,6 +3,7 @@ import db from "../../../lib/db";
 import { getCurrentUser, respondUnauthorized } from "../../../lib/session";
 import { stockAccessSql as accessSql } from "../../../lib/projectAccess";
 import { PAYMENT_METHODS, computeItems, computeSales, summarize, nextItemCode, isIsoDate } from "../../../lib/stock";
+import cash from "../../../lib/stock-cash.cjs";
 
 function positiveId(value) {
   const id = Number(value);
@@ -80,6 +81,15 @@ export default async function handler(req, res) {
     const items = computeItems(data.items, data.purchases, data.sales, data.adjustments);
     const sales = computeSales(data.sales, items);
     const summary = summarize(items, sales, data.purchases, month);
+    const [cashSettings, cashFlows] = await Promise.all([
+      db.query(cash.CASH_SETTINGS_QUERY, [projectId]),
+      db.query(cash.CASH_FLOWS_QUERY, [projectId]),
+    ]);
+    const balances = cash.computeCashBalances(cashSettings.rows[0] || null, cashFlows.rows);
+    summary.cash = balances && {
+      cash: balances.find((row) => row.method === "Efectivo").balance,
+      total: Math.round(balances.reduce((sum, row) => sum + row.balance, 0) * 100) / 100,
+    };
     const auditRows = await db.query(`SELECT a.id, a.action, a.entity, a.detail, a.created_at, u.username AS user_name
       FROM stock_audit a LEFT JOIN staff_users u ON u.id = a.user_id
       WHERE a.project_id = $1 ORDER BY a.id DESC LIMIT 100`, [projectId]);
