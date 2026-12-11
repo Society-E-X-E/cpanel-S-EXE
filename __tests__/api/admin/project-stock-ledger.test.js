@@ -44,3 +44,14 @@ test("rechaza secciones no permitidas sin consultar datos", async () => {
   expect(res.statusCode).toBe(400);
   expect(mockQuery).not.toHaveBeenCalled();
 });
+
+test("devuelve el corte histórico completo únicamente tras comprobar acceso al proyecto", async () => {
+  mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [{ sheets: [{ name: "Ventas", columns: 3, rows: [{ row: 3, cells: ["Dato", null, 2] }] }] }] });
+  const res = createMockRes();
+  await handler(createMockReq({ query: { projectId: 3, section: "references" } }), res);
+  expect(res.statusCode).toBe(200);
+  expect(res.body.tables[1][0].sheets[0].rows[0]).toEqual({ row: 3, cells: ["Dato", null, 2] });
+  expect(mockQuery.mock.calls.slice(1).map((call) => call[1])).toEqual([[3], [3]]);
+});

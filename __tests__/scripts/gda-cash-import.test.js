@@ -3,7 +3,7 @@ jest.mock("../../scripts/reconcile-gda-stock.cjs", () => {
   return { ...actual, reconcile: () => ({ problems: [] }) };
 });
 
-const { extractCash } = require("../../scripts/import-gda-cash.cjs");
+const { extractCash, pendingCashRows } = require("../../scripts/import-gda-cash.cjs");
 
 function fixture() {
   const movement = ["2026-12-01T00:00:00", "Egreso", "Retiro", "Efectivo", 100, "", null,
@@ -44,4 +44,28 @@ test("rechaza filas repetidas y movimientos inválidos", () => {
   const invalid = fixture();
   invalid.source_sheets.cash[7].cells[3] = "Otro";
   expect(() => extractCash(invalid)).toThrow();
+});
+
+test("agrega solo movimientos y traslados nuevos y permite repetir sin duplicar", () => {
+  const expected = extractCash(fixture());
+  const previous = { ...expected, movements: [], transfers: [], closings: [] };
+  expect(pendingCashRows(previous, expected)).toEqual({
+    movements: expected.movements, transfers: expected.transfers, closings: expected.closings, settings: false,
+  });
+  expect(pendingCashRows(expected, expected)).toEqual({
+    movements: [], transfers: [], closings: [], settings: false,
+  });
+  expect(pendingCashRows({ ...expected, transfers: [] }, expected).transfers).toEqual(expected.transfers);
+});
+
+test("rechaza alteraciones, eliminaciones y configuraciones de caja inconsistentes", () => {
+  const expected = extractCash(fixture());
+  expect(() => pendingCashRows({
+    ...expected, movements: [{ ...expected.movements[0], amount: 99 }],
+  }, expected)).toThrow("difiere");
+  expect(() => pendingCashRows(expected, { ...expected, transfers: [] })).toThrow("difiere");
+  expect(() => pendingCashRows({ ...expected, settings: null }, expected)).toThrow("configuración");
+  expect(() => pendingCashRows({
+    ...expected, settings: { ...expected.settings, cap: 300 },
+  }, expected)).toThrow("configuración");
 });

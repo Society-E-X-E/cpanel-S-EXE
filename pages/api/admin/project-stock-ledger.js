@@ -33,6 +33,8 @@ const QUERIES = {
   references: [
     `SELECT sheet, row_number, cells FROM stock_reference_sheets WHERE project_id = $1
      ORDER BY sheet, row_number`,
+    `SELECT captured_at, source_sha256, sheets FROM stock_workbook_snapshots WHERE project_id = $1
+     ORDER BY captured_at DESC, created_at DESC LIMIT 1`,
   ],
 };
 

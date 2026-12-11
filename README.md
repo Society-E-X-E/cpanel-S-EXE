@@ -19,6 +19,10 @@ Este repositorio es propietario. Consulta [LICENSE](./LICENSE). Los componentes 
 
 La configuración de Amazon SES, verificación de correo y recuperación de contraseña está documentada en [docs/password-recovery.md](./docs/password-recovery.md).
 
+## Histórico de GDA
+
+La sección Referencia muestra los valores del corte importado de Sheets por hoja, fila y columna. El archivo Excel original también se conserva en la base de datos; sus fórmulas no se ejecutan en esta vista. La importación histórica no crea ventas, compras ni otros movimientos operativos.
+
 ## Campañas de WhatsApp
 
 Un administrador puede activar el módulo en la configuración de un proyecto. Sus miembros podrán preparar campañas, editar la respuesta y crear enlaces distintos por publicación; todos los enlaces de una misma campaña comparten la respuesta. El número y el texto prellenado de cada enlace quedan fijados al crearlo.

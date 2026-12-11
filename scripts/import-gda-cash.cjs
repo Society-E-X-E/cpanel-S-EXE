@@ -5,6 +5,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const { Pool, neonConfig } = require("@neondatabase/serverless");
 const { connectionString } = require("./import-gda-investments.cjs");
 const { reconcile, getCashTransfers } = require("./reconcile-gda-stock.cjs");
+const { mergeRows } = require("./import-gda-auxiliary.cjs");
 
 const METHODS = ["Efectivo", "Nequi", "Llave Bre-b", "QR"];
 const present = (value) => value !== null && value !== undefined && value !== "";
@@ -76,6 +77,20 @@ function extractCash(data) {
   return { movements, transfers, closings, settings: { date: openingDate, opening, base, cap } };
 }
 
+function pendingCashRows(before, expected) {
+  const hasRows = before.movements.length || before.transfers.length || before.closings.length;
+  if ((!before.settings && hasRows) ||
+      (before.settings && JSON.stringify(canonical(before.settings)) !== JSON.stringify(canonical(expected.settings)))) {
+    throw new Error("La configuración de caja es distinta o está incompleta; no se modificó ningún registro.");
+  }
+  return {
+    movements: mergeRows(before.movements, expected.movements, (row) => row.row, "Movimientos de caja"),
+    transfers: mergeRows(before.transfers, expected.transfers, (row) => row.row, "Traslados de caja"),
+    closings: mergeRows(before.closings, expected.closings, (row) => row.row, "Cierres de caja"),
+    settings: !before.settings,
+  };
+}
+
 async function readRows(client, projectId) {
   const movements = await client.query(`SELECT source_row AS row, to_char(moved_at,'YYYY-MM-DD') AS date,
     kind, concept, payment_method AS method, amount::float8 AS amount, note, voided_at AS voided
@@ -121,38 +136,42 @@ async function main() {
     if (project.rows.length !== 1) throw new Error("No se encontró un proyecto GDA único.");
     const projectId = project.rows[0].id;
     const before = await readRows(client, projectId);
-    const alreadyImported = before.movements.length || before.transfers.length || before.closings.length || before.settings;
-    if (alreadyImported && JSON.stringify(canonical(before)) !== JSON.stringify(canonical(expected))) throw new Error("La caja contiene datos distintos: no se sobrescribió ningún registro.");
-    if (!alreadyImported) {
-      const ids = new Map();
-      for (const m of expected.movements) {
+    const pending = pendingCashRows(before, expected);
+    const hasPending = pending.settings || pending.movements.length || pending.transfers.length || pending.closings.length;
+    if (hasPending) {
+      for (const m of pending.movements) {
         const id = randomUUID();
-        ids.set(m.row, id);
         await client.query(`INSERT INTO stock_cash_movements (id, project_id, source_row, moved_at, kind, concept, payment_method, amount, note)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [id, projectId, m.row, m.date, m.kind, m.concept, m.method, m.amount, m.note]);
       }
-      for (const t of expected.transfers) {
+      const movementIds = await client.query(`SELECT id, source_row FROM stock_cash_movements WHERE project_id=$1`, [projectId]);
+      const ids = new Map(movementIds.rows.map((row) => [row.source_row, row.id]));
+      for (const t of pending.transfers) {
         if (t.movementRow !== null && !ids.has(t.movementRow)) throw new Error(`Falta el movimiento del traslado ${t.row}.`);
         await client.query(`INSERT INTO stock_cash_transfers (id, project_id, source_row, cash_movement_id, withdrawn_at, confirmed_at, amount, reference, status)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [randomUUID(), projectId, t.row, t.movementRow === null ? null : ids.get(t.movementRow), t.date, t.confirmed, t.amount, t.reference, t.status]);
       }
-      for (const c of expected.closings) {
+      for (const c of pending.closings) {
         await client.query(`INSERT INTO stock_cash_closings (id, project_id, source_row, closed_at, counted_cash, expected_cash, difference, result)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [randomUUID(), projectId, c.row, c.date, c.counted, c.expected, c.difference, c.result]);
       }
-      const s = expected.settings;
-      await client.query(`INSERT INTO stock_cash_settings (project_id, opening_date, opening_balances, cash_base, cash_cap)
-        VALUES ($1,$2,$3::jsonb,$4,$5)`, [projectId, s.date, JSON.stringify(s.opening), s.base, s.cap]);
+      if (pending.settings) {
+        const s = expected.settings;
+        await client.query(`INSERT INTO stock_cash_settings (project_id, opening_date, opening_balances, cash_base, cash_cap)
+          VALUES ($1,$2,$3::jsonb,$4,$5)`, [projectId, s.date, JSON.stringify(s.opening), s.base, s.cap]);
+      }
     }
     const after = await readRows(client, projectId);
     if (JSON.stringify(canonical(after)) !== JSON.stringify(canonical(expected))) throw new Error("Los registros de caja no coinciden con el corte; transacción cancelada.");
-    if (!alreadyImported) await client.query(`INSERT INTO stock_audit (project_id, action, entity, entity_id, detail)
+    if (hasPending) await client.query(`INSERT INTO stock_audit (project_id, action, entity, entity_id, detail)
       VALUES ($1,'import','cash',$2,$3::jsonb)`, [projectId, hash, JSON.stringify({
       source_sha256: hash, movements: expected.movements.length, transfers: expected.transfers.length, closings: expected.closings.length,
+      appended_movements: pending.movements.length, appended_transfers: pending.transfers.length, appended_closings: pending.closings.length,
     })]);
     await client.query(args.includes("--apply") ? "COMMIT" : "ROLLBACK");
     console.log(`Corte SHA-256: ${hash}\nMovimientos: ${expected.movements.length}; traslados: ${expected.transfers.length}; cierres contados: ${expected.closings.length}.`);
-    console.log(alreadyImported ? "La caja ya coincidía; no se modificó." : args.includes("--apply") ? "Importación de prueba confirmada." : "Ensayo verificado y revertido.");
+    console.log(`Nuevos: ${pending.movements.length} movimientos, ${pending.transfers.length} traslados, ${pending.closings.length} cierres.`);
+    console.log(!hasPending ? "La caja ya coincidía; no se modificó." : args.includes("--apply") ? "Importación de prueba confirmada." : "Ensayo verificado y revertido.");
     console.log("Los saldos dinámicos y el registro de movimientos aún no están disponibles.");
   } catch (error) {
     if (client) {
@@ -166,4 +185,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((error) => { console.error(error.message); process.exitCode = 1; });
-module.exports = { extractCash };
+module.exports = { extractCash, pendingCashRows };

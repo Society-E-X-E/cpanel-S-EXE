@@ -4,6 +4,16 @@ import { useEffect, useState } from "react";
 
 const money = (value) => value == null ? "—" : new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(value);
 
+export function columnLabel(index) {
+  let label = "";
+  while (index > 0) {
+    index -= 1;
+    label = String.fromCharCode(65 + index % 26) + label;
+    index = Math.floor(index / 26);
+  }
+  return label;
+}
+
 function Table({ title, columns, rows, empty }) {
   return (
     <>
@@ -22,12 +32,14 @@ export default function StockLedger({ projectId, section }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [sheet, setSheet] = useState("");
+  const [page, setPage] = useState(0);
 
   useEffect(() => {
     let active = true;
     setData(null);
     setError("");
     setSheet("");
+    setPage(0);
     fetch(`/api/admin/project-stock-ledger?projectId=${encodeURIComponent(projectId)}&section=${encodeURIComponent(section)}`)
       .then(async (response) => {
         const result = await response.json();
@@ -87,6 +99,47 @@ export default function StockLedger({ projectId, section }) {
       ]} />
     </>
   );
+
+  const snapshot = data[1]?.[0];
+  if (snapshot) {
+    const sheets = snapshot.sheets;
+    const selected = sheets.find((item) => item.name === sheet) || sheets[0];
+    const rows = selected?.rows || [];
+    const pageCount = Math.max(1, Math.ceil(rows.length / 50));
+    const visiblePage = Math.min(page, pageCount - 1);
+    return (
+      <>
+        <h3 className="wa-subtitle">Histórico del libro</h3>
+        <p className="helper-text">
+          Corte: {new Date(snapshot.captured_at).toLocaleString("es-CO", { timeZone: "America/Bogota" })}.
+          Valores de consulta; las fórmulas originales se conservan en el archivo importado, pero no se calculan aquí.
+        </p>
+        {selected ? (
+          <>
+            <div className="field"><label htmlFor="reference-sheet">Hoja</label>
+              <select id="reference-sheet" value={selected.name} onChange={(event) => { setSheet(event.target.value); setPage(0); }}>
+                {sheets.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+              </select>
+            </div>
+            <p className="helper-text">Se muestran las filas con datos o fórmulas, conservando su número y columnas originales.</p>
+            <div className="stock-table-wrap"><table className="stock-table">
+              <thead><tr><th>Fila</th>{Array.from({ length: selected.columns }, (_, index) => <th key={index}>{columnLabel(index + 1)}</th>)}</tr></thead>
+              <tbody>{rows.slice(visiblePage * 50, (visiblePage + 1) * 50).map((row) => (
+                <tr key={row.row}><th scope="row">{row.row}</th>
+                  {Array.from({ length: selected.columns }, (_, index) => <td key={index}>{row.cells[index] == null ? "" : String(row.cells[index])}</td>)}
+                </tr>
+              ))}</tbody>
+            </table></div>
+            <div>
+              <button className="button-secondary" type="button" disabled={visiblePage === 0} onClick={() => setPage(visiblePage - 1)}>Anterior</button>
+              <span> Página {visiblePage + 1} de {pageCount} </span>
+              <button className="button-secondary" type="button" disabled={visiblePage + 1 >= pageCount} onClick={() => setPage(visiblePage + 1)}>Siguiente</button>
+            </div>
+          </>
+        ) : <p className="empty-state">El corte no contiene hojas.</p>}
+      </>
+    );
+  }
 
   const sheets = [...new Set(data[0].map((row) => row.sheet))];
   const selected = sheets.includes(sheet) ? sheet : sheets[0];

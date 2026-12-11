@@ -1,0 +1,28 @@
+jest.mock("react", () => ({
+  ...jest.requireActual("react"),
+  useState: jest.fn(),
+  useEffect: jest.fn(),
+}));
+
+import React, { useState } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import StockLedger from "../../app/components/project/StockLedger";
+
+test("muestra la hoja histórica con columnas, números de fila y paginación", () => {
+  const rows = Array.from({ length: 51 }, (_, index) => ({
+    row: index + 3, cells: [`Venta ${index + 1}`, null, index],
+  }));
+  useState.mockReturnValueOnce([[[], [{ captured_at: "2026-12-11T18:33:13Z", sheets: [
+    { name: "Ventas", columns: 3, rows },
+  ] }]], jest.fn()])
+    .mockReturnValueOnce(["", jest.fn()])
+    .mockReturnValueOnce(["Ventas", jest.fn()])
+    .mockReturnValueOnce([0, jest.fn()]);
+  const html = renderToStaticMarkup(<StockLedger projectId={3} section="references" />);
+  expect(html).toContain("Histórico del libro");
+  expect(html).toContain("<th>C</th>");
+  expect(html).toContain('<th scope="row">3</th>');
+  expect(html).toContain("Venta 50");
+  expect(html).not.toContain("Venta 51");
+  expect(html).toContain("Página 1 de 2");
+});
