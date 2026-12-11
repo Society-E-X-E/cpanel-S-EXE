@@ -1,5 +1,5 @@
 const { historicalSales } = require("../../scripts/gda-historical-sales.cjs");
-const { extractHistory } = require("../../scripts/import-gda-history.cjs");
+const { extractHistory, mergeHistoricalRows } = require("../../scripts/import-gda-history.cjs");
 
 function sale(overrides = {}) {
   const cells = Array(14).fill(null);
@@ -34,4 +34,13 @@ test("comprueba los totales originales sin sumar ventas automáticas a ventas di
   expect(result[0].cells).toEqual(data.automatic_sales[0].source_cells);
   data.sales[0].discount = 1;
   expect(() => extractHistory(data)).toThrow("no coincide con Sheets");
+});
+
+test("agrega solo ventas nuevas y rechaza cambios o duplicados en registros previos", () => {
+  const first = extractHistory({ sales: [sale()], automatic_sales: [] });
+  const second = extractHistory({ sales: [sale({ row: 6 })], automatic_sales: [] });
+  expect(mergeHistoricalRows(first, [...first, ...second])).toEqual(second);
+  expect(mergeHistoricalRows([...first, ...second], [...first, ...second])).toEqual([]);
+  expect(() => mergeHistoricalRows([{ ...first[0], quantity: 2 }], first)).toThrow("no coincide");
+  expect(() => mergeHistoricalRows([...first, ...first], [...first])).toThrow("repetida");
 });
