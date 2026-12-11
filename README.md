@@ -25,6 +25,8 @@ La sección Referencia muestra los valores del corte importado de Sheets por hoj
 
 Caja calcula saldos por medio a partir del saldo inicial y los movimientos importados y operativos. Las ventas automáticas de acuerdos no se suman a los abonos, y la compra histórica de resmas se presenta como compra en vez de gasto. Registrar movimientos y cierres desde Caja todavía no está disponible.
 
+Gastos incluye el informe mensual y anual por categoría del año seleccionado. Las categorías no reconocidas se agrupan como «Sin clasificar» y las compras no se incluyen.
+
 ## Campañas de WhatsApp
 
 Un administrador puede activar el módulo en la configuración de un proyecto. Sus miembros podrán preparar campañas, editar la respuesta y crear enlaces distintos por publicación; todos los enlaces de una misma campaña comparten la respuesta. El número y el texto prellenado de cada enlace quedan fijados al crearlo.

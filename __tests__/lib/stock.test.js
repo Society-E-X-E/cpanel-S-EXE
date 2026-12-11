@@ -1,8 +1,23 @@
-import { computeItems, computeSales, summarize } from "../../lib/stock";
+import { computeItems, computeSales, summarize, summarizeExpenses } from "../../lib/stock";
 
 const product = (over = {}) => ({ id: 1, code: "000001", name: "Cuaderno", kind: "Producto", initial_stock: 10, initial_cost: 1000, min_stock: 3, ...over });
 
 describe("stock", () => {
+  test("resume gastos por año y categoría sin incluir anulados ni perder categorías desconocidas", () => {
+    const report = summarizeExpenses([
+      { date: "2026-11-10", category: "Arriendo", amount: 250000 },
+      { date: "2026-12-11", category: "servicios públicos", amount: 5500 },
+      { date: "2026-12-12", category: "Nueva categoría", amount: 125 },
+      { date: "2026-12-13", category: "Arriendo", amount: 400, voided_at: "2026-12-14" },
+      { date: "2025-12-11", category: "Arriendo", amount: 300 },
+    ], "2026");
+    expect(report.rows.find((row) => row.category === "Arriendo").months[10]).toBe(250000);
+    expect(report.rows.find((row) => row.category === "Servicios públicos").months[11]).toBe(5500);
+    expect(report.rows.find((row) => row.category === "Sin clasificar").total).toBe(125);
+    expect(report.months[11]).toBe(5625);
+    expect(report.total).toBe(255625);
+  });
+
   test("costo promedio ponderado con compras y stock con salidas", () => {
     const items = computeItems(
       [product()],

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { MONTHS, summarizeExpenses } from "../../../lib/stock";
 
 const money = (value) => value == null ? "—" : new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(value);
 
@@ -28,7 +29,7 @@ function Table({ title, columns, rows, empty }) {
   );
 }
 
-export default function StockLedger({ projectId, section }) {
+export default function StockLedger({ projectId, section, month }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [sheet, setSheet] = useState("");
@@ -70,16 +71,28 @@ export default function StockLedger({ projectId, section }) {
       ]} />
     </>
   );
-  if (section === "expenses") return (
+  if (section === "expenses") {
+    const report = summarizeExpenses(tables[0], month.slice(0, 4));
+    return (
     <>
       <p className="helper-text">Consulta histórica de gastos; el registro y edición aún no están disponibles.</p>
+      <p className="helper-text">El informe usa el año seleccionado. Las compras de mercancía, incluida la compra histórica de resmas, no se suman como gastos.</p>
+      <Table title={`Gastos mensuales y anuales · ${month.slice(0, 4)}`} rows={[
+        ...report.rows.map((row) => ({ ...row, id: row.category })),
+        { id: "total", category: "TOTAL", months: report.months, total: report.total },
+      ]} columns={[
+        { label: "Categoría", value: (row) => row.category },
+        ...MONTHS.map((label, index) => ({ label, value: (row) => money(row.months[index]) })),
+        { label: "Total anual", value: (row) => money(row.total) },
+      ]} />
       <Table title="Gastos" rows={tables[0]} empty="No hay gastos registrados." columns={[
         { label: "Fecha", value: (row) => row.date }, { label: "Categoría", value: (row) => row.category },
         { label: "Descripción", value: (row) => row.description }, { label: "Valor", value: (row) => money(row.amount) },
         { label: "Medio", value: (row) => row.payment_method }, { label: "Nota", value: (row) => row.note },
       ]} />
     </>
-  );
+    );
+  }
   if (section === "cash") return (
     <>
       <p className="helper-text">Saldos calculados con ventas directas históricas y operativas, abonos, compras, gastos y movimientos. Las ventas de acuerdos no se cobran dos veces. El registro de movimientos aún no está disponible.</p>

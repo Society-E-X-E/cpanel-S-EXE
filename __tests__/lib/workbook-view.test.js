@@ -40,3 +40,18 @@ test("muestra los saldos de caja con su desglose y fecha de apertura", () => {
   expect(html).toContain("104.500");
   expect(html).toContain("Otros egresos");
 });
+
+test("muestra el informe de gastos para el año seleccionado sin ocultar el detalle", () => {
+  useState.mockReturnValueOnce([{ tables: [[
+    { id: "1", date: "2026-12-11", category: "Arriendo", amount: 250000, description: "Local", payment_method: "Nequi", note: "" },
+    { id: "2", date: "2025-12-11", category: "Arriendo", amount: 300, description: "Anterior", payment_method: "Efectivo", note: "" },
+  ]] }, jest.fn()])
+    .mockReturnValueOnce(["", jest.fn()])
+    .mockReturnValueOnce(["", jest.fn()])
+    .mockReturnValueOnce([0, jest.fn()]);
+  const html = renderToStaticMarkup(<StockLedger projectId={3} section="expenses" month="2026-12" />);
+  expect(html).toContain("Gastos mensuales y anuales · 2026");
+  expect(html).toContain("250.000");
+  expect(html).toContain("Sin clasificar");
+  expect(html).toContain("Anterior");
+});
