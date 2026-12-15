@@ -67,6 +67,9 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
   const [error, setError] = useState("");
   const [comparison, setComparison] = useState(null);
   const [page, setPage] = useState(0);
+  const [accessToken, setAccessToken] = useState("");
+  const [salesPreview, setSalesPreview] = useState(null);
+  const [salesResult, setSalesResult] = useState(null);
   const selectedComparison = comparison?.sheets.find((item) => item.name === selectedSheet);
   const totalDifferences = comparison?.sheets.reduce((total, item) => total + item.rows.length, 0) || 0;
 
@@ -93,6 +96,9 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
     setError("");
     setComparison(null);
     setPage(0);
+    setAccessToken("");
+    setSalesPreview(null);
+    setSalesResult(null);
     try {
       const token = await getToken(config.clientId);
       const selected = await pickFile(config, token);
@@ -110,6 +116,7 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
         if (!Array.isArray(values)) throw new Error(`Google devolvió datos no válidos para «${snapshot.name}».`);
         return { name: snapshot.name, rows: compareSheetValues(snapshot.rows, values) };
       });
+      setAccessToken(token);
       setComparison({ sheets, capturedAt: new Date().toISOString() });
     } catch (failure) {
       setError(failure.message || "No se pudo leer la hoja.");
@@ -118,10 +125,53 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
     }
   }
 
+  async function prepareSalesImport() {
+    setBusy(true);
+    setError("");
+    setSalesPreview(null);
+    setSalesResult(null);
+    try {
+      const response = await fetch("/api/admin/gda-sheets-import-sales", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, action: "preview", accessToken }),
+        cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "No se pudo preparar la importación.");
+      setSalesPreview(result);
+    } catch (failure) {
+      setError(failure.message || "No se pudo preparar la importación.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applySalesImport() {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/admin/gda-sheets-import-sales", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, action: "apply", accessToken, expectedHash: salesPreview.sourceHash }),
+        cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "No se pudo importar el historial.");
+      setSalesResult(result);
+      setSalesPreview(null);
+    } catch (failure) {
+      setError(failure.message || "No se pudo importar el historial.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div>
       <h3 className="wa-subtitle">Revisar hoja actual de Google</h3>
-      <p className="helper-text">Selecciona el archivo de GDA con tu cuenta personal. Se leerán las {snapshots.length} hojas del corte; no se modificará Sheets ni se importarán datos.</p>
+      <p className="helper-text">Selecciona el archivo de GDA con tu cuenta personal. Se leerán las {snapshots.length} hojas del corte. La comparación no modifica Sheets ni importa datos; la importación de ventas requiere una revisión y confirmación aparte.</p>
       <p className="helper-text">Google concede acceso para editar los archivos seleccionados, aunque esta herramienta solo realiza lecturas. El permiso puede revocarse desde tu cuenta de Google.</p>
       <button className="button-secondary" type="button" disabled={busy || !config} onClick={review}>{busy ? "Conectando..." : "Comparar todas las hojas con Google"}</button>
       {error && <p className="form-message project-error" role="alert">{error}</p>}
@@ -132,6 +182,18 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
             <thead><tr><th>Hoja</th><th>Diferencias</th></tr></thead>
             <tbody>{comparison.sheets.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.rows.length}</td></tr>)}</tbody>
           </table></div>
+          <div className="form-stack">
+            <h4 className="wa-subtitle">Importar ventas históricas nuevas</h4>
+            <p className="helper-text">Solo se agregarán filas que no existan. Las filas existentes con cambios y las ausentes de Sheets se reportarán sin modificar ni borrar registros.</p>
+            {!salesPreview && !salesResult && <button className="button-secondary" type="button" disabled={busy || !accessToken} onClick={prepareSalesImport}>{busy ? "Revisando..." : "Revisar ventas para importar"}</button>}
+            {salesPreview && (
+              <>
+                <p className="helper-text" role="status">Total en Sheets: {salesPreview.total}. Nuevas: {salesPreview.appended} (directas {salesPreview.directSales}, de acuerdos {salesPreview.agreementSales}). Filas existentes distintas: {salesPreview.changedExisting}. Filas de la base ausentes en Sheets: {salesPreview.missingFromSheet}. No se actualizarán ni eliminarán.</p>
+                <button className="button-primary" type="button" disabled={busy || salesPreview.appended === 0} onClick={applySalesImport}>{busy ? "Importando..." : `Agregar ${salesPreview.appended} ventas nuevas`}</button>
+              </>
+            )}
+            {salesResult && <p className="helper-text" role="status">Importación terminada. Se agregaron {salesResult.appended} ventas nuevas; cambios existentes: {salesResult.changedExisting}; ausentes de Sheets: {salesResult.missingFromSheet}.</p>}
+          </div>
           {selectedComparison?.rows.length > 0 && (
             <>
               <div className="stock-table-wrap"><table className="stock-table">
