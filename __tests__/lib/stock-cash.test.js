@@ -1,4 +1,4 @@
-const { computeCashBalances } = require("../../lib/stock-cash.cjs");
+const { CASH_FLOWS_QUERY, computeCashBalances } = require("../../lib/stock-cash.cjs");
 
 test("combina cobros, gastos y traslados sin duplicar sus componentes", () => {
   const settings = { opening_balances: { Efectivo: 20000, Nequi: 0, "Llave Bre-b": 0, QR: 0 } };
@@ -22,4 +22,9 @@ test("no oculta medios desconocidos ni configuración incompleta", () => {
   const settings = { opening_balances: { Efectivo: 0, Nequi: 0, "Llave Bre-b": 0, QR: 0 } };
   expect(() => computeCashBalances(settings, [{ method: "Otro", kind: "collections", amount: 1 }])).toThrow("desconocido");
   expect(() => computeCashBalances(settings, [{ method: "Efectivo", kind: "invalidTransfer", amount: 1 }])).toThrow("inválidos");
+});
+
+test("no invalida traslados pendientes todavía no vinculados a un movimiento de caja", () => {
+  expect(CASH_FLOWS_QUERY).toMatch(/t\.status='Completado' AND m\.id IS NULL/);
+  expect(CASH_FLOWS_QUERY).toMatch(/m\.id IS NOT NULL AND \(m\.voided_at IS NOT NULL/);
 });
