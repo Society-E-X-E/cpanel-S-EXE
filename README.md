@@ -27,6 +27,8 @@ Caja calcula saldos por medio a partir del saldo inicial y los movimientos impor
 
 Gastos incluye el informe mensual y anual por categoría del año seleccionado. Las categorías no reconocidas se agrupan como «Sin clasificar» y las compras no se incluyen.
 
+En preview, el propietario puede comparar una hoja del corte con el Sheet actual mediante Google Picker. Configura `GDA_SHEETS_GOOGLE_CLIENT_ID`, `GOOGLE_PICKER_API_KEY`, `GOOGLE_CLOUD_PROJECT_NUMBER` y `GDA_GOOGLE_SHEET_ID`; habilita Google Picker API y autoriza el origen de preview en un cliente OAuth independiente del inicio de sesión. Restringe la clave de Picker a sus APIs y a los orígenes necesarios, incluyendo `https://docs.google.com/*`. El permiso `drive.file` permite editar los archivos seleccionados, pero esta pantalla solo los lee. La comparación es por valores sin formato: fechas y representaciones diferentes necesitan revisión manual. No importa ni modifica registros y no sustituye la conciliación.
+
 ## Campañas de WhatsApp
 
 Un administrador puede activar el módulo en la configuración de un proyecto. Sus miembros podrán preparar campañas, editar la respuesta y crear enlaces distintos por publicación; todos los enlaces de una misma campaña comparten la respuesta. El número y el texto prellenado de cada enlace quedan fijados al crearlo.

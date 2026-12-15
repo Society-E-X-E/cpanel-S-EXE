@@ -300,7 +300,7 @@ export default function StockTab({ projectId }) {
 
         {section === "investments" && <StockInvestments projectId={projectId} />}
 
-        {["agreements", "expenses", "cash", "references"].includes(section) && <StockLedger key={section} projectId={projectId} section={section} month={month} />}
+        {["agreements", "expenses", "cash", "references"].includes(section) && <StockLedger key={section} projectId={projectId} section={section} month={month} isOwner={data.isOwner} />}
 
         {section === "history" && (
           <>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { MONTHS, summarizeExpenses } from "../../../lib/stock";
+import GdaSheetsReview from "./GdaSheetsReview";
 
 const money = (value) => value == null ? "—" : new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 }).format(value);
 
@@ -29,7 +30,7 @@ function Table({ title, columns, rows, empty }) {
   );
 }
 
-export default function StockLedger({ projectId, section, month }) {
+export default function StockLedger({ projectId, section, month, isOwner }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [sheet, setSheet] = useState("");
@@ -147,6 +148,7 @@ export default function StockLedger({ projectId, section, month }) {
                 {sheets.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
               </select>
             </div>
+            {isOwner && <GdaSheetsReview key={selected.name} projectId={projectId} snapshot={selected} />}
             <p className="helper-text">Se muestran las filas con datos o fórmulas, conservando su número y columnas originales.</p>
             <div className="stock-table-wrap"><table className="stock-table">
               <thead><tr><th>Fila</th>{Array.from({ length: selected.columns }, (_, index) => <th key={index}>{columnLabel(index + 1)}</th>)}</tr></thead>
