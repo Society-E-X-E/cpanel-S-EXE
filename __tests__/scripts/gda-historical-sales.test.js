@@ -27,6 +27,13 @@ test("rechaza datos inválidos y filas duplicadas en el mismo origen", () => {
   expect(historicalSales({ sales: [sale()], automatic_sales: [sale()] })).toHaveLength(2);
 });
 
+test("informa todas las filas inválidas y sus campos problemáticos", () => {
+  expect(() => historicalSales({
+    sales: [sale({ row: 384, sold_at: "" }), sale({ row: 402, sold_at: "", payment_method: "" })],
+    automatic_sales: [],
+  })).toThrow("sheet:384 (fecha); sheet:402 (fecha, método de pago)");
+});
+
 test("comprueba los totales originales sin sumar ventas automáticas a ventas directas", () => {
   const data = { sales: [sale()], automatic_sales: [sale({ row: 2003, payment_method: "Abonos" })] };
   const result = extractHistory(data);
