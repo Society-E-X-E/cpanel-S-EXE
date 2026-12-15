@@ -15,8 +15,8 @@ import { getCurrentUser } from "../../../lib/session";
 const originalEnv = process.env;
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env = { ...originalEnv, GDA_SHEETS_GOOGLE_CLIENT_ID: "client", GOOGLE_PICKER_API_KEY: "key",
-    GOOGLE_CLOUD_PROJECT_NUMBER: "123", GDA_GOOGLE_SHEET_ID: "sheet-id", VERCEL_ENV: "preview" };
+  process.env = { ...originalEnv, GDA_SHEETS_GOOGLE_CLIENT_ID: "client",
+    GDA_GOOGLE_SHEET_ID: "sheet-id", VERCEL_ENV: "preview" };
   getCurrentUser.mockResolvedValue({ id: 8, role: "owner" });
 });
 afterAll(() => { process.env = originalEnv; });
@@ -43,12 +43,12 @@ test("devuelve configuración pública en preview, sin secretos de OAuth", async
   const res = createMockRes();
   await handler(createMockReq({ query: { projectId: 3 } }), res);
   expect(res.statusCode).toBe(200);
-  expect(res.body).toEqual({ status: "ok", clientId: "client", apiKey: "key", appId: "123", sheetId: "sheet-id" });
+  expect(res.body).toEqual({ status: "ok", clientId: "client", sheetId: "sheet-id" });
   expect(res.headers["Cache-Control"]).toBe("no-store");
 });
 
-test("informa si faltan credenciales o configuración", async () => {
-  delete process.env.GOOGLE_PICKER_API_KEY;
+test("informa si falta el archivo configurado", async () => {
+  delete process.env.GDA_GOOGLE_SHEET_ID;
   mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] });
   const res = createMockRes();
   await handler(createMockReq({ query: { projectId: 3 } }), res);

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { compareSheetValues } from "../../../lib/gda-sheet-comparison";
 
-const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+const SHEETS_READONLY_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -11,7 +11,7 @@ function loadScript(src) {
     if (existing?.dataset.loaded === "true") return resolve();
     const script = existing || document.createElement("script");
     script.addEventListener("load", () => { script.dataset.loaded = "true"; resolve(); }, { once: true });
-    script.addEventListener("error", () => { script.remove(); reject(new Error("No se pudo cargar Google Picker.")); }, { once: true });
+    script.addEventListener("error", () => { script.remove(); reject(new Error("No se pudo cargar la autorización de Google.")); }, { once: true });
     if (!existing) {
       script.src = src;
       script.async = true;
@@ -24,34 +24,12 @@ function getToken(clientId) {
   return new Promise((resolve, reject) => {
     const client = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: DRIVE_FILE_SCOPE,
+      scope: SHEETS_READONLY_SCOPE,
       include_granted_scopes: false,
       callback: (result) => result.access_token ? resolve(result.access_token) : reject(new Error("Google no concedió acceso al archivo.")),
       error_callback: () => reject(new Error("Se canceló o falló la autorización de Google.")),
     });
     client.requestAccessToken({ prompt: "select_account consent" });
-  });
-}
-
-function pickFile(config, token) {
-  return new Promise((resolve, reject) => {
-    window.gapi.load("picker", {
-      callback: () => {
-        const picker = new window.google.picker.PickerBuilder()
-          .addView(window.google.picker.ViewId.SPREADSHEETS)
-          .setOAuthToken(token)
-          .setDeveloperKey(config.apiKey)
-          .setAppId(config.appId)
-          .setCallback((data) => {
-            if (data.action === window.google.picker.Action.CANCEL) reject(new Error("Selección cancelada."));
-            if (data.action === window.google.picker.Action.PICKED) resolve(data.docs[0]?.id);
-          }).build();
-        picker.setVisible(true);
-      },
-      onerror: () => reject(new Error("No se pudo iniciar Google Picker.")),
-      timeout: 15000,
-      ontimeout: () => reject(new Error("Google Picker tardó demasiado en responder.")),
-    });
   });
 }
 
@@ -81,10 +59,7 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
       const response = await fetch(`/api/admin/gda-sheets-config?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "No se pudo configurar la conexión.");
-      await Promise.all([
-        loadScript("https://accounts.google.com/gsi/client"),
-        loadScript("https://apis.google.com/js/api.js"),
-      ]);
+      await loadScript("https://accounts.google.com/gsi/client");
       if (active) setConfig(result);
     }
     prepare().catch((failure) => { if (active) setError(failure.message || "No se pudo preparar la conexión."); });
@@ -101,9 +76,7 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
     setSalesResult(null);
     try {
       const token = await getToken(config.clientId);
-      const selected = await pickFile(config, token);
-      if (selected !== config.sheetId) throw new Error("Selecciona el archivo de GDA configurado; no se leyó otro archivo.");
-      const url = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(selected)}/values:batchGet`);
+      const url = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(config.sheetId)}/values:batchGet`);
       snapshots.forEach((snapshot) => url.searchParams.append("ranges", `'${snapshot.name.replace(/'/g, "''")}'`));
       url.searchParams.set("valueRenderOption", "UNFORMATTED_VALUE");
       url.searchParams.set("dateTimeRenderOption", "SERIAL_NUMBER");
@@ -171,9 +144,9 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
   return (
     <div>
       <h3 className="wa-subtitle">Revisar hoja actual de Google</h3>
-      <p className="helper-text">Selecciona el archivo de GDA con tu cuenta personal. Se leerán las {snapshots.length} hojas del corte. La comparación no modifica Sheets ni importa datos; la importación de ventas requiere una revisión y confirmación aparte.</p>
-      <p className="helper-text">Google concede acceso para editar los archivos seleccionados, aunque esta herramienta solo realiza lecturas. El permiso puede revocarse desde tu cuenta de Google.</p>
-      <button className="button-secondary" type="button" disabled={busy || !config} onClick={review}>{busy ? "Conectando..." : "Comparar todas las hojas con Google"}</button>
+      <p className="helper-text">Conecta tu cuenta personal de Google para leer las {snapshots.length} hojas del archivo de GDA configurado. La comparación no modifica Sheets ni importa datos; la importación de ventas requiere una revisión y confirmación aparte.</p>
+      <p className="helper-text">El acceso solicitado es de solo lectura y puede revocarse desde tu cuenta de Google.</p>
+      <button className="button-secondary" type="button" disabled={busy || !config} onClick={review}>{busy ? "Conectando..." : "Conectar y comparar todas las hojas"}</button>
       {error && <p className="form-message project-error" role="alert">{error}</p>}
       {comparison && (
         <>

@@ -23,10 +23,9 @@ export default async function handler(req, res) {
   if (process.env.NODE_ENV === "production" && process.env.VERCEL_ENV !== "preview") {
     return res.status(503).json({ status: "error", message: "La conexión de Sheets solo está disponible en preview." });
   }
-  const { GDA_SHEETS_GOOGLE_CLIENT_ID: clientId, GOOGLE_PICKER_API_KEY: apiKey,
-    GOOGLE_CLOUD_PROJECT_NUMBER: appId, GDA_GOOGLE_SHEET_ID: sheetId } = process.env;
-  if (!clientId || !apiKey || !/^\d+$/.test(appId || "") || !/^[a-zA-Z0-9_-]+$/.test(sheetId || "")) {
-    return res.status(503).json({ status: "error", message: "Falta configurar Google Picker y el archivo de GDA." });
+  const { GDA_SHEETS_GOOGLE_CLIENT_ID: clientId, GDA_GOOGLE_SHEET_ID: sheetId } = process.env;
+  if (!clientId || !/^[a-zA-Z0-9_-]+$/.test(sheetId || "")) {
+    return res.status(503).json({ status: "error", message: "Falta configurar el cliente OAuth de Sheets o el archivo de GDA." });
   }
-  return res.status(200).json({ status: "ok", clientId, apiKey, appId, sheetId });
+  return res.status(200).json({ status: "ok", clientId, sheetId });
 }
