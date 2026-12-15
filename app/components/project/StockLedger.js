@@ -148,7 +148,7 @@ export default function StockLedger({ projectId, section, month, isOwner }) {
                 {sheets.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
               </select>
             </div>
-            {isOwner && <GdaSheetsReview key={selected.name} projectId={projectId} snapshot={selected} />}
+            {isOwner && <GdaSheetsReview projectId={projectId} snapshots={sheets} selectedSheet={selected.name} />}
             <p className="helper-text">Se muestran las filas con datos o fórmulas, conservando su número y columnas originales.</p>
             <div className="stock-table-wrap"><table className="stock-table">
               <thead><tr><th>Fila</th>{Array.from({ length: selected.columns }, (_, index) => <th key={index}>{columnLabel(index + 1)}</th>)}</tr></thead>

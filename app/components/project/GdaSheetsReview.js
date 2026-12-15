@@ -61,12 +61,16 @@ async function googleJson(url, token) {
   return response.json();
 }
 
-export default function GdaSheetsReview({ projectId, snapshot }) {
+export default function GdaSheetsReview({ projectId, snapshots, selectedSheet }) {
   const [config, setConfig] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [comparison, setComparison] = useState(null);
   const [page, setPage] = useState(0);
+  const selectedComparison = comparison?.sheets.find((item) => item.name === selectedSheet);
+  const totalDifferences = comparison?.sheets.reduce((total, item) => total + item.rows.length, 0) || 0;
+
+  useEffect(() => setPage(0), [selectedSheet]);
 
   useEffect(() => {
     let active = true;
@@ -93,16 +97,20 @@ export default function GdaSheetsReview({ projectId, snapshot }) {
       const token = await getToken(config.clientId);
       const selected = await pickFile(config, token);
       if (selected !== config.sheetId) throw new Error("Selecciona el archivo de GDA configurado; no se leyó otro archivo.");
-      const range = `'${snapshot.name.replace(/'/g, "''")}'`;
-      const url = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(selected)}/values/${encodeURIComponent(range)}`);
+      const url = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(selected)}/values:batchGet`);
+      snapshots.forEach((snapshot) => url.searchParams.append("ranges", `'${snapshot.name.replace(/'/g, "''")}'`));
       url.searchParams.set("valueRenderOption", "UNFORMATTED_VALUE");
       url.searchParams.set("dateTimeRenderOption", "SERIAL_NUMBER");
       const result = await googleJson(url.toString(), token);
-      if (typeof result.range !== "string" || (result.values !== undefined && !Array.isArray(result.values))) {
+      if (!Array.isArray(result.valueRanges) || result.valueRanges.length !== snapshots.length) {
         throw new Error("Google no devolvió los datos esperados.");
       }
-      const rows = compareSheetValues(snapshot.rows, result.values || []);
-      setComparison({ rows, capturedAt: new Date().toISOString() });
+      const sheets = snapshots.map((snapshot, index) => {
+        const values = result.valueRanges[index]?.values || [];
+        if (!Array.isArray(values)) throw new Error(`Google devolvió datos no válidos para «${snapshot.name}».`);
+        return { name: snapshot.name, rows: compareSheetValues(snapshot.rows, values) };
+      });
+      setComparison({ sheets, capturedAt: new Date().toISOString() });
     } catch (failure) {
       setError(failure.message || "No se pudo leer la hoja.");
     } finally {
@@ -113,24 +121,29 @@ export default function GdaSheetsReview({ projectId, snapshot }) {
   return (
     <div>
       <h3 className="wa-subtitle">Revisar hoja actual de Google</h3>
-      <p className="helper-text">Selecciona el archivo de GDA con tu cuenta personal. Se leerá únicamente la hoja «{snapshot.name}»; no se modificará Sheets ni se importarán datos.</p>
+      <p className="helper-text">Selecciona el archivo de GDA con tu cuenta personal. Se leerán las {snapshots.length} hojas del corte; no se modificará Sheets ni se importarán datos.</p>
       <p className="helper-text">Google concede acceso para editar los archivos seleccionados, aunque esta herramienta solo realiza lecturas. El permiso puede revocarse desde tu cuenta de Google.</p>
-      <button className="button-secondary" type="button" disabled={busy || !config} onClick={review}>{busy ? "Conectando..." : "Comparar esta hoja con Google"}</button>
+      <button className="button-secondary" type="button" disabled={busy || !config} onClick={review}>{busy ? "Conectando..." : "Comparar todas las hojas con Google"}</button>
       {error && <p className="form-message project-error" role="alert">{error}</p>}
       {comparison && (
         <>
-          <p className="helper-text" role="status">Lectura: {new Date(comparison.capturedAt).toLocaleString("es-CO", { timeZone: "America/Bogota" })}. Diferencias de valores: {comparison.rows.length}. Las fechas y formatos pueden aparecer distintos aunque representen el mismo dato. Esta comparación no comprueba fórmulas ni garantiza paridad; revisa antes de importar.</p>
-          {comparison.rows.length > 0 && (
+          <p className="helper-text" role="status">Lectura: {new Date(comparison.capturedAt).toLocaleString("es-CO", { timeZone: "America/Bogota" })}. Diferencias de valores en el libro: {totalDifferences}. El selector de arriba determina qué hoja se muestra abajo. Esta comparación no comprueba fórmulas ni garantiza paridad; revisa antes de importar.</p>
+          <div className="stock-table-wrap"><table className="stock-table">
+            <thead><tr><th>Hoja</th><th>Diferencias</th></tr></thead>
+            <tbody>{comparison.sheets.map((item) => <tr key={item.name}><td>{item.name}</td><td>{item.rows.length}</td></tr>)}</tbody>
+          </table></div>
+          {selectedComparison?.rows.length > 0 && (
             <>
               <div className="stock-table-wrap"><table className="stock-table">
                 <thead><tr><th>Fila</th><th>Columna</th><th>Corte anterior</th><th>Google actual</th></tr></thead>
-                <tbody>{comparison.rows.slice(page * 50, (page + 1) * 50).map((cell) => <tr key={`${cell.row}:${cell.col}`}><td>{cell.row}</td><td>{cell.col}</td><td>{String(cell.before)}</td><td>{String(cell.after)}</td></tr>)}</tbody>
+                <tbody>{selectedComparison.rows.slice(page * 50, (page + 1) * 50).map((cell) => <tr key={`${cell.row}:${cell.col}`}><td>{cell.row}</td><td>{cell.col}</td><td>{String(cell.before)}</td><td>{String(cell.after)}</td></tr>)}</tbody>
               </table></div>
               <button className="button-secondary" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Anterior</button>
-              <span> Página {page + 1} de {Math.ceil(comparison.rows.length / 50)} </span>
-              <button className="button-secondary" type="button" disabled={(page + 1) * 50 >= comparison.rows.length} onClick={() => setPage(page + 1)}>Siguiente</button>
+              <span> Página {page + 1} de {Math.ceil(selectedComparison.rows.length / 50)} </span>
+              <button className="button-secondary" type="button" disabled={(page + 1) * 50 >= selectedComparison.rows.length} onClick={() => setPage(page + 1)}>Siguiente</button>
             </>
           )}
+          {selectedComparison && selectedComparison.rows.length === 0 && <p className="empty-state">Sin diferencias de valores en «{selectedSheet}».</p>}
         </>
       )}
     </div>
