@@ -12,7 +12,35 @@ function salesFieldLabel(field) {
 }
 
 function salesValue(value) {
-  return value === null || value === undefined || value === "" ? "—" : String(value);
+  if (value === null) return "(nulo)";
+  if (value === undefined) return "(sin dato)";
+  if (value === "") return "(texto vacío)";
+  return String(value);
+}
+
+export function SalesConflicts({ conflicts }) {
+  const [page, setPage] = useState(0);
+  if (!conflicts.length) return null;
+  return (
+    <>
+      <p className="helper-text">Comparación entre los registros actuales de la base y la hoja Ventas. Una fila distinta o ausente no demuestra por sí sola cuál es el dato correcto. Los valores nulos y los textos vacíos se muestran por separado.</p>
+      <div className="stock-table-wrap"><table className="stock-table">
+        <thead><tr><th>Tipo</th><th>Identificación</th><th>Detalle</th></tr></thead>
+        <tbody>{conflicts.slice(page * 30, (page + 1) * 30).map((conflict) => (
+          <tr key={`${conflict.type}:${conflict.origin}:${conflict.databaseRow}:${conflict.sheetRow ?? ""}`}>
+            <td>{conflict.type === "changed" ? "Diferente" : "Ausente en Sheets"}</td>
+            <td>{conflict.origin === "agreement" ? `Acuerdo ${conflict.agreementCode}` : "Venta directa"} · Base fila {conflict.databaseRow}{conflict.sheetRow !== undefined && ` · Sheets fila ${conflict.sheetRow}`} · {conflict.item}</td>
+            <td>{conflict.type === "changed" ? <ul>{conflict.differences.map((difference) => <li key={difference.field}>{salesFieldLabel(difference.field)}: {salesValue(difference.before)} → {salesValue(difference.after)}</li>)}</ul> : `Fecha en base: ${salesValue(conflict.date)}`}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      <div>
+        <button className="button-secondary" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Anterior</button>
+        <span> Página {page + 1} de {Math.ceil(conflicts.length / 30)} </span>
+        <button className="button-secondary" type="button" disabled={(page + 1) * 30 >= conflicts.length} onClick={() => setPage(page + 1)}>Siguiente</button>
+      </div>
+    </>
+  );
 }
 
 function loadScript(src) {
@@ -58,7 +86,8 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
   const [accessToken, setAccessToken] = useState("");
   const [salesPreview, setSalesPreview] = useState(null);
   const [salesResult, setSalesResult] = useState(null);
-  const [salesPage, setSalesPage] = useState(0);
+  const [snapshot, setSnapshot] = useState(null);
+  const [snapshotError, setSnapshotError] = useState("");
   const selectedComparison = comparison?.sheets.find((item) => item.name === selectedSheet);
   const totalDifferences = comparison?.sheets.reduce((total, item) => total + item.rows.length, 0) || 0;
 
@@ -77,6 +106,18 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
     return () => { active = false; };
   }, [projectId]);
 
+  useEffect(() => {
+    let active = true;
+    async function loadSnapshot() {
+      const response = await fetch(`/api/admin/gda-sheets-snapshot?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "No se pudo consultar el corte guardado.");
+      if (active) setSnapshot(result.snapshot);
+    }
+    loadSnapshot().catch((failure) => { if (active) setSnapshotError(failure.message || "No se pudo consultar el corte guardado."); });
+    return () => { active = false; };
+  }, [projectId]);
+
   async function review() {
     setBusy(true);
     setError("");
@@ -85,7 +126,6 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
     setAccessToken("");
     setSalesPreview(null);
     setSalesResult(null);
-    setSalesPage(0);
     try {
       const token = await getToken(config.clientId);
       const url = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(config.sheetId)}/values:batchGet`);
@@ -115,7 +155,6 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
     setError("");
     setSalesPreview(null);
     setSalesResult(null);
-    setSalesPage(0);
     try {
       const response = await fetch("/api/admin/gda-sheets-import-sales", {
         method: "POST",
@@ -128,6 +167,26 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
       setSalesPreview(result);
     } catch (failure) {
       setError(failure.message || "No se pudo preparar la importación.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveSnapshot() {
+    setBusy(true);
+    setSnapshotError("");
+    try {
+      const response = await fetch("/api/admin/gda-sheets-snapshot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, accessToken }),
+        cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "No se pudo guardar el corte.");
+      setSnapshot(result.snapshot);
+    } catch (failure) {
+      setSnapshotError(failure.message || "No se pudo guardar el corte.");
     } finally {
       setBusy(false);
     }
@@ -161,6 +220,13 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
       <p className="helper-text">El acceso solicitado es de solo lectura y puede revocarse desde tu cuenta de Google.</p>
       <button className="button-secondary" type="button" disabled={busy || !config} onClick={review}>{busy ? "Conectando..." : "Conectar y comparar todas las hojas"}</button>
       {error && <p className="form-message project-error" role="alert">{error}</p>}
+      <div className="form-stack">
+        <h4 className="wa-subtitle">Guardar corte del libro en Preview</h4>
+        <p className="helper-text">Guarda una lectura nueva de todas las hojas con los datos, fórmulas y metadatos disponibles en la API de Sheets. Es un corte de referencia: no crea movimientos ni concilia saldos, y no reemplaza un respaldo del archivo.</p>
+        {snapshot && <p className="helper-text" role="status">Último corte guardado: {new Date(snapshot.capturedAt).toLocaleString("es-CO", { timeZone: "America/Bogota" })}. Hojas: {snapshot.sheetNames.length}{snapshot.alreadySaved ? " (el mismo contenido ya estaba guardado)" : ""}.</p>}
+        {snapshotError && <p className="form-message project-error" role="alert">{snapshotError}</p>}
+        <button className="button-secondary" type="button" disabled={busy || !accessToken} onClick={saveSnapshot}>Guardar corte actual en Preview</button>
+      </div>
       {comparison && (
         <>
           <p className="helper-text" role="status">Lectura: {new Date(comparison.capturedAt).toLocaleString("es-CO", { timeZone: "America/Bogota" })}. Diferencias de valores en el libro: {totalDifferences}. El selector de arriba determina qué hoja se muestra abajo. Esta comparación no comprueba fórmulas ni garantiza paridad; revisa antes de importar.</p>
@@ -176,26 +242,7 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
               <>
                 <p className="helper-text" role="status">Total en Sheets: {salesPreview.total}. Nuevas: {salesPreview.appended} (directas {salesPreview.directSales}, de acuerdos {salesPreview.agreementSales}). Filas existentes distintas: {salesPreview.changedExisting}. Filas de la base ausentes en Sheets: {salesPreview.missingFromSheet}. No se actualizarán ni eliminarán.</p>
                 {(salesPreview.changedExisting > 0 || salesPreview.missingFromSheet > 0) && <p className="form-message project-error" role="alert">Resuelve las diferencias y ausencias antes de agregar ventas, para evitar duplicados.</p>}
-                {salesPreview.conflicts.length > 0 && (
-                  <>
-                    <p className="helper-text">Comparación entre los registros actuales de la base y la hoja Ventas. Una fila distinta o ausente no demuestra por sí sola cuál es el dato correcto.</p>
-                    <div className="stock-table-wrap"><table className="stock-table">
-                      <thead><tr><th>Tipo</th><th>Identificación</th><th>Detalle</th></tr></thead>
-                      <tbody>{salesPreview.conflicts.slice(salesPage * 30, (salesPage + 1) * 30).map((conflict) => (
-                        <tr key={`${conflict.type}:${conflict.origin}:${conflict.databaseRow}:${conflict.sheetRow ?? ""}`}>
-                          <td>{conflict.type === "changed" ? "Diferente" : "Ausente en Sheets"}</td>
-                          <td>{conflict.origin === "agreement" ? `Acuerdo ${conflict.agreementCode}` : "Venta directa"} · Base fila {conflict.databaseRow}{conflict.sheetRow !== undefined && ` · Sheets fila ${conflict.sheetRow}`} · {conflict.item}</td>
-                          <td>{conflict.type === "changed" ? <ul>{conflict.differences.map((difference) => <li key={difference.field}>{salesFieldLabel(difference.field)}: {salesValue(difference.before)} → {salesValue(difference.after)}</li>)}</ul> : `Fecha en base: ${salesValue(conflict.date)}`}</td>
-                        </tr>
-                      ))}</tbody>
-                    </table></div>
-                    <div>
-                      <button className="button-secondary" type="button" disabled={salesPage === 0} onClick={() => setSalesPage(salesPage - 1)}>Anterior</button>
-                      <span> Página {salesPage + 1} de {Math.ceil(salesPreview.conflicts.length / 30)} </span>
-                      <button className="button-secondary" type="button" disabled={(salesPage + 1) * 30 >= salesPreview.conflicts.length} onClick={() => setSalesPage(salesPage + 1)}>Siguiente</button>
-                    </div>
-                  </>
-                )}
+                <SalesConflicts conflicts={salesPreview.conflicts} />
                 <button className="button-primary" type="button" disabled={busy || salesPreview.appended === 0 || salesPreview.changedExisting > 0 || salesPreview.missingFromSheet > 0} onClick={applySalesImport}>{busy ? "Importando..." : `Agregar ${salesPreview.appended} ventas nuevas`}</button>
               </>
             )}
