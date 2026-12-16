@@ -37,6 +37,8 @@ Para un corte guardado, `node scripts/import-gda-snapshot-sales.cjs` ensaya la i
 
 `node scripts/import-gda-expenses.cjs --snapshot` ensaya la importación de gastos del último corte guardado; con `--apply` agrega solamente los gastos faltantes a la base aislada. Comprueba la huella, conserva los registros previos, bloquea posibles duplicados y verifica que la compra de resmas reclasificada no se registre también como gasto.
 
+La compra de carpetas del 14/12/2026 y el conteo físico confirmado de 33 unidades se incorporaron en Preview con `scripts/import-gda-confirmed-purchase.cjs`. Es una importación puntual: valida el corte y los movimientos previos, y conserva en auditoría el ajuste de conciliación. El corte de Sheets indicaba 41 unidades; la diferencia sigue pendiente de revisión.
+
 Las ventas automáticas se identifican por su código de acuerdo, incluso si se desplazan de fila; los cambios se notifican y no se sobrescriben. Una combinación inconsistente de código y medio de pago bloquea la importación. Si los movimientos de caja son inconsistentes, se mantienen visibles los registros, pero no se calculan saldos hasta resolver la conciliación.
 
 ## Campañas de WhatsApp
