@@ -65,7 +65,33 @@ test("la revisión es de solo lectura y devuelve solo el plan de altas y conflic
   expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${accessToken}`);
 });
 
-test("agrega filas nuevas sin modificar ni borrar las existentes", async () => {
+test("la revisión detalla diferencias y ausencias frente a la base sin modificarla", async () => {
+  const existing = {
+    origin: "sheet", row: 5, date: "2026-10-13", item: "Artículo", quantity: 1, unitPrice: 100,
+    discount: 0, paymentMethod: "Efectivo", note: "",
+    cells: ["2026-10-13T00:00:00", "Artículo", null, null, 1, 100, 0, 100, "Efectivo", "", null, null, null, null],
+  };
+  mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] }).mockResolvedValueOnce({ rows: [existing, { ...existing, row: 7 }] });
+  const res = createMockRes();
+  await handler(createMockReq({ method: "POST", body: { projectId: 3, action: "preview", accessToken } }), res);
+  expect(res.statusCode).toBe(200);
+  expect(res.body).toMatchObject({
+    changedExisting: 1,
+    missingFromSheet: 1,
+    conflicts: [
+      { type: "changed", databaseRow: 5, sheetRow: 5, differences: [
+        { field: "quantity", before: 1, after: 2 },
+        { field: "cells.5", before: 1, after: 2 },
+        { field: "cells.8", before: 100, after: 200 },
+      ] },
+      { type: "missing", databaseRow: 7, item: "Artículo", date: "2026-10-13" },
+    ],
+  });
+  expect(mockTransaction).not.toHaveBeenCalled();
+  expect(mockQuery).toHaveBeenCalledTimes(2);
+});
+
+test("bloquea altas si existen cambios o ausencias sin conciliar", async () => {
   const newValues = [[], [], [], [],
     [46308, "Artículo", null, null, 2, 100, 0, 200, "Efectivo", "", null, null, null, null],
     [46309, "Artículo", null, null, 1, 100, 0, 100, "Efectivo", "", null, null, null, null]];
@@ -98,14 +124,36 @@ test("agrega filas nuevas sin modificar ni borrar las existentes", async () => {
     projectId: 3, action: "apply", accessToken, expectedHash: sourceHash,
   } }), res);
 
-  expect(res.statusCode).toBe(200);
-  expect(res.body).toMatchObject({ appended: 1, changedExisting: 1, missingFromSheet: 1, applied: true });
-  expect(rows).toHaveLength(3);
+  expect(res.statusCode).toBe(409);
+  expect(res.body.message).toMatch(/Resuelve la conciliación/);
+  expect(rows).toHaveLength(2);
   expect(rows[0]).toEqual(originalRow);
   expect(rows[1]).toEqual(removedRow);
-  expect(rows[2].row).toBe(6);
   expect(queries.some((sql) => sql.includes("LOCK TABLE stock_historical_sales"))).toBe(true);
-  expect(queries.some((sql) => sql.includes("INSERT INTO stock_audit"))).toBe(true);
+  expect(queries.some((sql) => sql.includes("INSERT INTO stock_historical_sales"))).toBe(false);
+  expect(queries.some((sql) => sql.includes("INSERT INTO stock_audit"))).toBe(false);
+});
+
+test("agrega ventas nuevas cuando no hay discrepancias", async () => {
+  mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] });
+  const rows = [];
+  const client = {
+    query: jest.fn(async (sql, params) => {
+      if (sql.includes("SELECT origin, source_row")) return { rows: [...rows] };
+      if (sql.includes("INSERT INTO stock_historical_sales")) rows.push(...JSON.parse(params[1]));
+      return { rows: [] };
+    }),
+  };
+  mockTransaction.mockImplementation((work) => work(client));
+  const sourceHash = createHash("sha256").update(JSON.stringify(values)).digest("hex");
+  const res = createMockRes();
+  await handler(createMockReq({ method: "POST", body: {
+    projectId: 3, action: "apply", accessToken, expectedHash: sourceHash,
+  } }), res);
+  expect(res.statusCode).toBe(200);
+  expect(res.body).toMatchObject({ appended: 1, applied: true, changedExisting: 0, missingFromSheet: 0 });
+  expect(rows).toHaveLength(1);
+  expect(client.query.mock.calls.some(([sql]) => sql.includes("INSERT INTO stock_audit"))).toBe(true);
 });
 
 test("rechaza aplicar si el Sheet cambió desde la revisión", async () => {

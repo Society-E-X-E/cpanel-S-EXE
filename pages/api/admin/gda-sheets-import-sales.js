@@ -99,6 +99,11 @@ export default async function handler(req, res) {
     }
     const before = await readRows(client, projectId);
     const plan = getPlan(before, expected);
+    if (action === "apply" && (plan.changed.length || plan.removed.length)) {
+      const conflict = new Error("Hay ventas existentes distintas o ausentes. Resuelve la conciliación antes de agregar filas nuevas.");
+      conflict.statusCode = 409;
+      throw conflict;
+    }
     if (action === "apply" && plan.append.length) {
       await client.query(`INSERT INTO stock_historical_sales
         (project_id, origin, source_row, sold_at, item_name, quantity, unit_price, discount, payment_method, note, source_cells)
@@ -135,6 +140,7 @@ export default async function handler(req, res) {
       agreementSales: plan.append.filter((sale) => sale.origin === "agreement").length,
       changedExisting: plan.changed.length,
       missingFromSheet: plan.removed.length,
+      ...(action === "preview" ? { conflicts: plan.conflicts } : {}),
       applied: action === "apply" && plan.append.length > 0,
     };
   };

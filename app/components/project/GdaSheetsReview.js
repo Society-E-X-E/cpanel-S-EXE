@@ -4,6 +4,16 @@ import { useEffect, useState } from "react";
 import { compareSheetValues } from "../../../lib/gda-sheet-comparison";
 
 const SHEETS_READONLY_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
+const SALES_FIELDS = { row: "Fila", date: "Fecha", item: "Artículo", quantity: "Cantidad", unitPrice: "Precio unitario", discount: "Descuento", paymentMethod: "Medio de pago", note: "Nota" };
+
+function salesFieldLabel(field) {
+  if (field.startsWith("cells.")) return `Celda ${String.fromCharCode(64 + Number(field.slice(6)))}`;
+  return SALES_FIELDS[field] || field;
+}
+
+function salesValue(value) {
+  return value === null || value === undefined || value === "" ? "—" : String(value);
+}
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -48,6 +58,7 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
   const [accessToken, setAccessToken] = useState("");
   const [salesPreview, setSalesPreview] = useState(null);
   const [salesResult, setSalesResult] = useState(null);
+  const [salesPage, setSalesPage] = useState(0);
   const selectedComparison = comparison?.sheets.find((item) => item.name === selectedSheet);
   const totalDifferences = comparison?.sheets.reduce((total, item) => total + item.rows.length, 0) || 0;
 
@@ -74,6 +85,7 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
     setAccessToken("");
     setSalesPreview(null);
     setSalesResult(null);
+    setSalesPage(0);
     try {
       const token = await getToken(config.clientId);
       const url = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(config.sheetId)}/values:batchGet`);
@@ -103,6 +115,7 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
     setError("");
     setSalesPreview(null);
     setSalesResult(null);
+    setSalesPage(0);
     try {
       const response = await fetch("/api/admin/gda-sheets-import-sales", {
         method: "POST",
@@ -162,7 +175,28 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
             {salesPreview && (
               <>
                 <p className="helper-text" role="status">Total en Sheets: {salesPreview.total}. Nuevas: {salesPreview.appended} (directas {salesPreview.directSales}, de acuerdos {salesPreview.agreementSales}). Filas existentes distintas: {salesPreview.changedExisting}. Filas de la base ausentes en Sheets: {salesPreview.missingFromSheet}. No se actualizarán ni eliminarán.</p>
-                <button className="button-primary" type="button" disabled={busy || salesPreview.appended === 0} onClick={applySalesImport}>{busy ? "Importando..." : `Agregar ${salesPreview.appended} ventas nuevas`}</button>
+                {(salesPreview.changedExisting > 0 || salesPreview.missingFromSheet > 0) && <p className="form-message project-error" role="alert">Resuelve las diferencias y ausencias antes de agregar ventas, para evitar duplicados.</p>}
+                {salesPreview.conflicts.length > 0 && (
+                  <>
+                    <p className="helper-text">Comparación entre los registros actuales de la base y la hoja Ventas. Una fila distinta o ausente no demuestra por sí sola cuál es el dato correcto.</p>
+                    <div className="stock-table-wrap"><table className="stock-table">
+                      <thead><tr><th>Tipo</th><th>Identificación</th><th>Detalle</th></tr></thead>
+                      <tbody>{salesPreview.conflicts.slice(salesPage * 30, (salesPage + 1) * 30).map((conflict) => (
+                        <tr key={`${conflict.type}:${conflict.origin}:${conflict.databaseRow}:${conflict.sheetRow ?? ""}`}>
+                          <td>{conflict.type === "changed" ? "Diferente" : "Ausente en Sheets"}</td>
+                          <td>{conflict.origin === "agreement" ? `Acuerdo ${conflict.agreementCode}` : "Venta directa"} · Base fila {conflict.databaseRow}{conflict.sheetRow !== undefined && ` · Sheets fila ${conflict.sheetRow}`} · {conflict.item}</td>
+                          <td>{conflict.type === "changed" ? <ul>{conflict.differences.map((difference) => <li key={difference.field}>{salesFieldLabel(difference.field)}: {salesValue(difference.before)} → {salesValue(difference.after)}</li>)}</ul> : `Fecha en base: ${salesValue(conflict.date)}`}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table></div>
+                    <div>
+                      <button className="button-secondary" type="button" disabled={salesPage === 0} onClick={() => setSalesPage(salesPage - 1)}>Anterior</button>
+                      <span> Página {salesPage + 1} de {Math.ceil(salesPreview.conflicts.length / 30)} </span>
+                      <button className="button-secondary" type="button" disabled={(salesPage + 1) * 30 >= salesPreview.conflicts.length} onClick={() => setSalesPage(salesPage + 1)}>Siguiente</button>
+                    </div>
+                  </>
+                )}
+                <button className="button-primary" type="button" disabled={busy || salesPreview.appended === 0 || salesPreview.changedExisting > 0 || salesPreview.missingFromSheet > 0} onClick={applySalesImport}>{busy ? "Importando..." : `Agregar ${salesPreview.appended} ventas nuevas`}</button>
               </>
             )}
             {salesResult && <p className="helper-text" role="status">Importación terminada. Se agregaron {salesResult.appended} ventas nuevas; cambios existentes: {salesResult.changedExisting}; ausentes de Sheets: {salesResult.missingFromSheet}.</p>}
