@@ -114,14 +114,17 @@ async function main() {
     if (project.rows.length !== 1) throw new Error("No se encontró un proyecto GDA único.");
     const id = project.rows[0].id;
     if (snapshotMode) {
-      const result = await client.query(`SELECT id, source_sha256, payload FROM stock_google_snapshots
+      const result = await client.query(`SELECT id, source_sha256, encode(sha256(payload), 'hex') AS computed_sha256,
+        (SELECT jsonb_agg(sheet) FROM jsonb_array_elements(convert_from(payload,'UTF8')::jsonb->'sheets') AS sheet
+          WHERE sheet->'properties'->>'title'='Gastos') AS sheets
+        FROM stock_google_snapshots
         WHERE project_id=$1 ORDER BY captured_at DESC, id DESC LIMIT 1`, [id]);
       if (result.rows.length !== 1) throw new Error("No existe un corte de Google.");
       const snapshot = result.rows[0];
-      hash = createHash("sha256").update(snapshot.payload).digest("hex");
+      hash = snapshot.computed_sha256;
       if (hash !== snapshot.source_sha256) throw new Error("La huella del corte no coincide.");
       snapshotId = snapshot.id;
-      expected = extractSnapshotExpenses(JSON.parse(snapshot.payload.toString("utf8")));
+      expected = extractSnapshotExpenses({ sheets: snapshot.sheets });
     }
     const purchase = await client.query(`SELECT p.id FROM stock_purchases p JOIN stock_items i ON i.id=p.item_id AND i.project_id=p.project_id
       WHERE p.project_id=$1 AND p.source_row=16 AND i.code='000010' AND p.purchased_at='2026-12-01'
