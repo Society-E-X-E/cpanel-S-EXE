@@ -76,7 +76,9 @@ test("guarda los datos y fórmulas recibidos de Google en una transacción audit
   expect(res.statusCode).toBe(200);
   expect(res.body.snapshot).toMatchObject({ sheetNames: ["Ventas", "Caja"], alreadySaved: false });
   expect(res.body.accessToken).toBeUndefined();
-  expect(global.fetch.mock.calls[0][0]).toContain("includeGridData=true");
+  const url = new URL(global.fetch.mock.calls[0][0]);
+  expect(url.searchParams.get("includeGridData")).toBe("true");
+  expect(url.searchParams.get("fields")).toBe("spreadsheetId,properties,sheets(properties,merges,data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,formattedValue,note))))");
   const insert = client.query.mock.calls.find(([sql]) => sql.includes("INSERT INTO stock_google_snapshots"));
   expect(insert[1][2]).toBe(createHash("sha256").update(bytes).digest("hex"));
   expect(insert[1][4]).toEqual(bytes);

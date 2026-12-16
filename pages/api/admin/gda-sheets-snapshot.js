@@ -4,6 +4,7 @@ import { getCurrentUser, respondUnauthorized } from "../../../lib/session";
 import { stockAccessSql } from "../../../lib/projectAccess";
 
 const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024;
+const SNAPSHOT_FIELDS = "spreadsheetId,properties,sheets(properties,merges,data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,formattedValue,note))))";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -46,7 +47,10 @@ export default async function handler(req, res) {
 
   let response;
   try {
-    response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}?includeGridData=true`, {
+    const url = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}`);
+    url.searchParams.set("includeGridData", "true");
+    url.searchParams.set("fields", SNAPSHOT_FIELDS);
+    response = await fetch(url.toString(), {
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: "no-store",
       signal: AbortSignal.timeout(60000),
