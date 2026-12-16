@@ -30,9 +30,14 @@ export default async function handler(req, res) {
   if (!access.rows.length) return res.status(404).json({ status: "error", message: "Proyecto no disponible." });
 
   if (req.method === "GET") {
-    const result = await db.query(`SELECT captured_at AS "capturedAt", sheet_names AS "sheetNames"
-      FROM stock_google_snapshots WHERE project_id=$1 ORDER BY captured_at DESC, id DESC LIMIT 1`, [projectId]);
-    return res.status(200).json({ status: "ok", snapshot: result.rows[0] || null });
+    try {
+      const result = await db.query(`SELECT captured_at AS "capturedAt", sheet_names AS "sheetNames"
+        FROM stock_google_snapshots WHERE project_id=$1 ORDER BY captured_at DESC, id DESC LIMIT 1`, [projectId]);
+      return res.status(200).json({ status: "ok", snapshot: result.rows[0] || null });
+    } catch (error) {
+      console.error("GDA Google snapshot lookup failed:", error.message);
+      return res.status(500).json({ status: "error", message: "No se pudo consultar el corte guardado." });
+    }
   }
   const sheetId = process.env.GDA_GOOGLE_SHEET_ID;
   if (!/^[a-zA-Z0-9_-]+$/.test(sheetId || "")) {

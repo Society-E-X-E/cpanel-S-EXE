@@ -35,6 +35,8 @@ function googleResponse(data = book) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockQuery.mockReset();
+  mockTransaction.mockReset();
   process.env = { ...originalEnv, VERCEL_ENV: "preview", GDA_GOOGLE_SHEET_ID: "sheet-id" };
   getCurrentUser.mockResolvedValue({ id: 8, role: "owner" });
   mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] });
@@ -103,6 +105,39 @@ test("rechaza libros inválidos antes de escribir", async () => {
   await handler(createMockReq({ method: "POST", body: { projectId: 3, accessToken } }), res);
   expect(res.statusCode).toBe(502);
   expect(mockTransaction).not.toHaveBeenCalled();
+});
+
+test("rechaza un libro que supera el límite antes de leerlo o escribir", async () => {
+  const response = googleResponse();
+  response.headers.set("content-length", String(20 * 1024 * 1024 + 1));
+  response.arrayBuffer = jest.fn(response.arrayBuffer);
+  global.fetch.mockResolvedValue(response);
+  const res = createMockRes();
+  await handler(createMockReq({ method: "POST", body: { projectId: 3, accessToken } }), res);
+  expect(res.statusCode).toBe(413);
+  expect(response.arrayBuffer).not.toHaveBeenCalled();
+  expect(mockTransaction).not.toHaveBeenCalled();
+});
+
+test("rechaza la transacción si el contenido almacenado no coincide", async () => {
+  const client = {
+    query: jest.fn(async (sql) => {
+      if (sql.includes("INSERT INTO stock_google_snapshots")) return { rows: [{ id: "capture" }] };
+      if (sql.includes("payload=$3")) return { rows: [{ id: "capture", matches: false }] };
+      return { rows: [] };
+    }),
+  };
+  mockTransaction.mockImplementation((work) => work(client));
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  const res = createMockRes();
+  try {
+    await handler(createMockReq({ method: "POST", body: { projectId: 3, accessToken } }), res);
+    expect(res.statusCode).toBe(500);
+    expect(client.query.mock.calls.some(([sql]) => sql.includes("INSERT INTO stock_audit"))).toBe(false);
+    expect(log).toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
 });
 
 test("consulta el último corte sin devolver su contenido", async () => {

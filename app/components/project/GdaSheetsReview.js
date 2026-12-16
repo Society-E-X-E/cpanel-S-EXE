@@ -176,10 +176,12 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
     setBusy(true);
     setSnapshotError("");
     try {
+      const token = accessToken || await getToken(config.clientId);
+      setAccessToken(token);
       const response = await fetch("/api/admin/gda-sheets-snapshot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId, accessToken }),
+        body: JSON.stringify({ projectId, accessToken: token }),
         cache: "no-store",
       });
       const result = await response.json();
@@ -225,7 +227,7 @@ export default function GdaSheetsReview({ projectId, snapshots, selectedSheet })
         <p className="helper-text">Guarda una lectura nueva de todas las hojas con los datos, fórmulas y metadatos disponibles en la API de Sheets. Es un corte de referencia: no crea movimientos ni concilia saldos, y no reemplaza un respaldo del archivo.</p>
         {snapshot && <p className="helper-text" role="status">Último corte guardado: {new Date(snapshot.capturedAt).toLocaleString("es-CO", { timeZone: "America/Bogota" })}. Hojas: {snapshot.sheetNames.length}{snapshot.alreadySaved ? " (el mismo contenido ya estaba guardado)" : ""}.</p>}
         {snapshotError && <p className="form-message project-error" role="alert">{snapshotError}</p>}
-        <button className="button-secondary" type="button" disabled={busy || !accessToken} onClick={saveSnapshot}>Guardar corte actual en Preview</button>
+        <button className="button-secondary" type="button" disabled={busy || !config} onClick={saveSnapshot}>Guardar corte actual en Preview</button>
       </div>
       {comparison && (
         <>
