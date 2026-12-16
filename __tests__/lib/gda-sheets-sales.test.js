@@ -23,6 +23,12 @@ test("rechaza ventas cuyo total de origen no coincide con sus componentes", () =
   expect(() => sales.buildHistoricalSales(rows)).toThrow("no coincide con Sheets");
 });
 
+test("bloquea un acuerdo desplazado a la zona de ventas directas", () => {
+  const rows = Array.from({ length: 2002 }, () => []);
+  rows[2001] = [46308, "Artículo", null, null, 1, 100, 0, 100, "Abonos", "", null, null, null, "AB-001"];
+  expect(() => sales.buildHistoricalSales(rows)).toThrow("Venta fila 2002: posible acuerdo");
+});
+
 test("planifica inserciones sin sobrescribir, incluyendo cambios y bajas como avisos", () => {
   const expected = [
     { origin: "sheet", row: 5, date: "2026-10-13", item: "Artículo", quantity: 2, unitPrice: 100, discount: 0, paymentMethod: "Efectivo", note: "", cells: [] },

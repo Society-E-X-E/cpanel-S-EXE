@@ -31,6 +31,8 @@ En Preview, el propietario puede comparar las hojas del corte con el Sheet confi
 
 La pantalla permite preparar e importar únicamente ventas históricas nuevas. La API vuelve a leer la hoja `Ventas`, verifica que no haya cambiado desde la revisión y agrega filas faltantes dentro de una transacción en la base aislada de preview. Cambios en filas ya existentes y filas presentes en la base pero ausentes de Sheets se informan, sin actualizar ni borrar registros. No modifica el Sheet. Esta importación no cubre acuerdos, gastos, caja, inversiones, catálogo ni las demás hojas, y la comparación no comprueba fórmulas ni garantiza paridad.
 
+Si un acuerdo aparece en la zona de ventas directas, la importación se bloquea para evitar duplicados. Si los movimientos de caja son inconsistentes, se mantienen visibles los registros, pero no se calculan saldos hasta resolver la conciliación.
+
 ## Campañas de WhatsApp
 
 Un administrador puede activar el módulo en la configuración de un proyecto. Sus miembros podrán preparar campañas, editar la respuesta y crear enlaces distintos por publicación; todos los enlaces de una misma campaña comparten la respuesta. El número y el texto prellenado de cada enlace quedan fijados al crearlo.

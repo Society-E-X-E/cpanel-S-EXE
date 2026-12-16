@@ -71,3 +71,22 @@ test("calcula saldos de caja solo para el proyecto autorizado", async () => {
   expect(res.body.tables).toHaveLength(3);
   expect(mockQuery.mock.calls.slice(1).map((call) => call[1])).toEqual([[3], [3], [3], [3], [3]]);
 });
+
+test("muestra movimientos de caja sin saldos cuando hay una inconsistencia", async () => {
+  mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] })
+    .mockResolvedValueOnce({ rows: [{ id: "movement" }] })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({ rows: [{ opening_balances: {
+      Efectivo: 0, Nequi: 0, "Llave Bre-b": 0, QR: 0,
+    } }] })
+    .mockResolvedValueOnce({ rows: [{ method: "Abonos", kind: "collections", amount: 80000 }] });
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  const res = createMockRes();
+  await handler(createMockReq({ query: { projectId: 3, section: "cash" } }), res);
+  expect(res.statusCode).toBe(200);
+  expect(res.body.balances).toBeNull();
+  expect(res.body.cashError).toMatch(/no está conciliada/);
+  expect(res.body.tables[0]).toEqual([{ id: "movement" }]);
+  log.mockRestore();
+});

@@ -61,8 +61,17 @@ export default async function handler(req, res) {
   const tables = results.map((result) => result.rows);
   if (section === "cash") {
     const settings = tables[3][0] || null;
+    let balances;
+    try {
+      balances = cash.computeCashBalances(settings, tables[4]);
+    } catch (error) {
+      if (!(error instanceof cash.CashReconciliationError)) throw error;
+      console.error("Caja requiere conciliación:", error.message);
+      return res.status(200).json({ status: "ok", tables: tables.slice(0, 3), settings, balances: null,
+        cashError: "Caja no está conciliada; los saldos no están disponibles. Revisa los movimientos antes de operar." });
+    }
     return res.status(200).json({ status: "ok", tables: tables.slice(0, 3), settings,
-      balances: cash.computeCashBalances(settings, tables[4]) });
+      balances });
   }
   return res.status(200).json({ status: "ok", tables });
 }

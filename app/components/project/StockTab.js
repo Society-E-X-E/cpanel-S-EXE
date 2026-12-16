@@ -166,6 +166,7 @@ export default function StockTab({ projectId }) {
       <section className="panel-card project-section">
         <div className="project-section-heading"><div><span className="eyebrow">GDA · Papelería</span><h2>Sistema de stock</h2></div>{monthPicker}</div>
         {error && <p className="form-message project-error" role="alert">{error}</p>}
+        {data.summary.cashError && <p className="form-message project-error" role="alert">{data.summary.cashError}</p>}
         {notice && <p className="form-message project-error" role="status">{notice}</p>}
         <nav className="stock-sections" aria-label="Secciones del stock">
           {SECTIONS.map((item) => (

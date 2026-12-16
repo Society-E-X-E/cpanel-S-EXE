@@ -108,7 +108,9 @@ export default function StockLedger({ projectId, section, month, isOwner }) {
           ]} />
           <p className="helper-text">Saldo total: {money(data.balances.reduce((sum, row) => sum + row.balance, 0))}</p>
         </>
-      ) : <p className="empty-state">No hay saldos iniciales de caja configurados.</p>}
+      ) : data.cashError
+        ? <p className="form-message project-error" role="alert">{data.cashError}</p>
+        : <p className="empty-state">No hay saldos iniciales de caja configurados.</p>}
       <Table title="Otros movimientos" rows={tables[0]} empty="No hay movimientos registrados." columns={[
         { label: "Fecha", value: (row) => row.date }, { label: "Tipo", value: (row) => row.kind },
         { label: "Concepto", value: (row) => row.concept }, { label: "Medio", value: (row) => row.payment_method },

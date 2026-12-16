@@ -85,11 +85,18 @@ export default async function handler(req, res) {
       db.query(cash.CASH_SETTINGS_QUERY, [projectId]),
       db.query(cash.CASH_FLOWS_QUERY, [projectId]),
     ]);
-    const balances = cash.computeCashBalances(cashSettings.rows[0] || null, cashFlows.rows);
-    summary.cash = balances && {
-      cash: balances.find((row) => row.method === "Efectivo").balance,
-      total: Math.round(balances.reduce((sum, row) => sum + row.balance, 0) * 100) / 100,
-    };
+    try {
+      const balances = cash.computeCashBalances(cashSettings.rows[0] || null, cashFlows.rows);
+      summary.cash = balances && {
+        cash: balances.find((row) => row.method === "Efectivo").balance,
+        total: Math.round(balances.reduce((sum, row) => sum + row.balance, 0) * 100) / 100,
+      };
+    } catch (error) {
+      if (!(error instanceof cash.CashReconciliationError)) throw error;
+      console.error("Caja requiere conciliación:", error.message);
+      summary.cash = null;
+      summary.cashError = "Caja no está conciliada; los saldos no están disponibles. Revisa los movimientos antes de operar.";
+    }
     const auditRows = await db.query(`SELECT a.id, a.action, a.entity, a.detail, a.created_at, u.username AS user_name
       FROM stock_audit a LEFT JOIN staff_users u ON u.id = a.user_id
       WHERE a.project_id = $1 ORDER BY a.id DESC LIMIT 100`, [projectId]);
