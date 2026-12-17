@@ -48,6 +48,26 @@ export default function StockInvestments({ projectId }) {
     }
   }
 
+  async function renameInvestor(from) {
+    const to = window.prompt(`Nuevo nombre para "${from}" (se aplica a todos sus aportes):`, from);
+    if (!to || to.trim() === from) return;
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/project-stock-investments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId, action: "renameInvestor", from, to }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "No se pudo renombrar.");
+      setNotice(`Inversionista actualizado en ${result.count} aportes.`);
+      await reload();
+    } catch (failure) {
+      setError(failure.message);
+    }
+  }
+
   if (!data) return <p className={error ? "form-message" : "empty-state"} role={error ? "alert" : undefined}>{error || "Cargando inversión..."}</p>;
   return (
     <>
@@ -63,14 +83,15 @@ export default function StockInvestments({ projectId }) {
       <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Tipo</th><th>Total</th><th>Porcentaje</th></tr></thead>
         <tbody>{data.byType.map((row) => <tr key={row.label}><td>{row.label}</td><td>{money(row.total)}</td><td>{data.summary.total ? `${(row.total / data.summary.total * 100).toFixed(2)} %` : "0 %"}</td></tr>)}</tbody></table></div>
       <h3 className="wa-subtitle">Por inversionista</h3>
-      <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Inversionista</th><th>Total</th><th>Porcentaje</th></tr></thead>
-        <tbody>{data.byInvestor.map((row) => <tr key={row.label}><td>{row.label}</td><td>{money(row.total)}</td><td>{data.summary.total ? `${(row.total / data.summary.total * 100).toFixed(2)} %` : "0 %"}</td></tr>)}</tbody></table></div>
+      <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Inversionista</th><th>Total</th><th>Porcentaje</th><th /></tr></thead>
+        <tbody>{data.byInvestor.map((row) => <tr key={row.label}>        <td>{row.label}</td><td>{money(row.total)}</td><td>{data.summary.total ? `${(row.total / data.summary.total * 100).toFixed(2)} %` : "0 %"}</td><td><button type="button" className="button-secondary" onClick={() => renameInvestor(row.label)}>Renombrar</button></td></tr>)}</tbody></table></div>
       <button type="button" className="button-primary" onClick={() => setDraft(emptyDraft())}>Registrar aporte</button>
       {draft && (
         <form className="form-stack stock-form" onSubmit={save}>
           <h3 className="wa-subtitle">{draft.id ? "Editar aporte" : "Nuevo aporte"}</h3>
           <div className="field"><label htmlFor="invest-date">Fecha</label><input id="invest-date" type="date" required value={draft.investedAt} onChange={(e) => setDraft({ ...draft, investedAt: e.target.value })} /></div>
-          <div className="field"><label htmlFor="invest-investor">Inversionista</label><input id="invest-investor" maxLength={200} required value={draft.investor} onChange={(e) => setDraft({ ...draft, investor: e.target.value })} /></div>
+          <div className="field"><label htmlFor="invest-investor">Inversionista</label><input id="invest-investor" list="invest-investors" maxLength={200} required value={draft.investor} onChange={(e) => setDraft({ ...draft, investor: e.target.value })} /></div>
+          <datalist id="invest-investors">{data.byInvestor.map((row) => <option key={row.label} value={row.label} />)}</datalist>
           <div className="field"><label htmlFor="invest-type">Tipo de aporte</label><select id="invest-type" value={draft.contributionType} onChange={(e) => setDraft({ ...draft, contributionType: e.target.value })}>{data.types.map((type) => <option key={type}>{type}</option>)}</select></div>
           <div className="field"><label htmlFor="invest-concept">Concepto</label><input id="invest-concept" maxLength={300} required value={draft.concept} onChange={(e) => setDraft({ ...draft, concept: e.target.value })} /></div>
           <div className="field"><label htmlFor="invest-amount">Valor (COP)</label><input id="invest-amount" type="number" min="0" max="100000000000" step="0.01" required value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} /></div>

@@ -53,3 +53,19 @@ test("rechaza una edición obsoleta", async () => {
   await handler(createMockReq({ method: "POST", body: { ...contribution, action: "update", id: "6a0bb05f-92e9-4aea-ac58-96813e277329", revision: 1 } }), res);
   expect(res.statusCode).toBe(409);
 });
+
+test("renombra un inversionista en todos sus aportes con auditoría", async () => {
+  mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] }).mockResolvedValueOnce({ rows: [{ count: 4, audited: 1 }] });
+  const res = createMockRes();
+  await handler(createMockReq({ method: "POST", body: { projectId: 3, action: "renameInvestor", from: "Socio", to: "Socio Nuevo" } }), res);
+  expect(res.statusCode).toBe(200);
+  expect(mockQuery.mock.calls[1][0]).toContain("INSERT INTO stock_audit");
+  expect(mockQuery.mock.calls[1][1]).toEqual([3, "Socio", "Socio Nuevo", 8]);
+});
+
+test("rechaza renombrar a un nombre igual", async () => {
+  mockQuery.mockResolvedValueOnce({ rows: [{ id: 3 }] });
+  const res = createMockRes();
+  await handler(createMockReq({ method: "POST", body: { projectId: 3, action: "renameInvestor", from: "Socio", to: " Socio " } }), res);
+  expect(res.statusCode).toBe(400);
+});

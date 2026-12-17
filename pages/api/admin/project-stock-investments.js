@@ -41,6 +41,22 @@ export default async function handler(req, res) {
     return res.status(200).json({ status: "ok", investments: investments.rows, supplies: supplies.rows, summary: totals.rows[0], byType: byType.rows, byInvestor: byInvestor.rows, types: TYPES });
   }
 
+  if (body.action === "renameInvestor") {
+    if (!validText(body.from, 200, true) || !validText(body.to, 200, true) || body.from.trim() === body.to.trim()) {
+      return res.status(400).json({ status: "error", message: "Indica el nombre actual y un nombre nuevo distinto." });
+    }
+    const renamed = await db.query(`WITH changed AS (
+      UPDATE stock_investments SET investor=$3, revision=revision+1, updated_at=now()
+      WHERE project_id=$1 AND investor=$2 RETURNING id
+    ), audited AS (
+      INSERT INTO stock_audit (project_id, user_id, action, entity, entity_id, detail)
+      SELECT $1, $4, 'rename', 'investor', $2, jsonb_build_object('from', $2::text, 'to', $3::text, 'count', (SELECT count(*) FROM changed))
+      WHERE EXISTS (SELECT 1 FROM changed) RETURNING 1
+    ) SELECT (SELECT count(*) FROM changed)::int AS count, (SELECT count(*) FROM audited)::int AS audited`,
+    [projectId, body.from.trim(), body.to.trim(), actor.id]);
+    if (!renamed.rows[0].count) return res.status(404).json({ status: "error", message: "No hay aportes de ese inversionista." });
+    return res.status(200).json({ status: "ok", count: renamed.rows[0].count });
+  }
   if (!["create", "update"].includes(body.action)) return res.status(400).json({ status: "error", message: "Acción no válida." });
   const amountText = typeof body.amount === "string" || typeof body.amount === "number" ? String(body.amount).trim() : "";
   const amount = Number(amountText);
