@@ -81,6 +81,22 @@ test("rechaza cambios económicos y nuevas ventas intercaladas", () => {
   expect(() => planSnapshotSales([...existing, expected[2]], book)).toThrow("fuera del final");
 });
 
+test("agrega un acuerdo nuevo posterior y bloquea uno anterior al último", () => {
+  const { book, existing } = fixture();
+  const agreement = (id) => {
+    const row = structuredClone(book.sheets[0].data[0].rowData[4]);
+    row.values[1] = cell(`Acuerdo ${id}`);
+    row.values[8] = cell("Abonos");
+    row.values[13] = cell(id);
+    return row;
+  };
+  book.sheets[0].data[0].rowData.push(agreement("AB-001"), agreement("AB-002"));
+  const expected = buildHistoricalSales(readSalesSheet(book).rows).filter((sale) => sale.origin === "agreement");
+  const plan = planSnapshotSales([...existing, expected[0]], book);
+  expect(plan.append.map((sale) => sale.origin).sort()).toEqual(["agreement", "sheet"]);
+  expect(() => planSnapshotSales([...existing, { ...expected[1], row: 99 }], book)).toThrow("fuera del final");
+});
+
 test("no agrega ventas nuevamente después de importar", () => {
   const { book, existing } = fixture();
   const first = planSnapshotSales(existing, book);

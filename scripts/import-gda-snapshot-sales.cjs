@@ -73,8 +73,13 @@ function planSnapshotSales(existing, book) {
   const lastDirect = directRows.length ? Math.max(...directRows) : 0;
   const fingerprint = (row) => JSON.stringify([row.date, row.item, row.quantity, row.unitPrice, row.discount, row.paymentMethod]);
   const seen = new Set(existing.map(fingerprint));
+  const agreements = existing.filter((row) => row.origin === "agreement");
+  const lastAgreementRow = agreements.length ? Math.max(...agreements.map((row) => row.row)) : 0;
+  const lastAgreementDate = agreements.reduce((max, row) => (row.date > max ? row.date : max), "");
   for (const row of plan.append) {
-    if (row.origin !== "sheet" || row.row <= lastDirect) throw new Error("Venta nueva fuera del final del historial; requiere revisión.");
+    const validDirect = row.origin === "sheet" && row.row > lastDirect;
+    const validAgreement = row.origin === "agreement" && row.row > lastAgreementRow && row.date >= lastAgreementDate;
+    if (!validDirect && !validAgreement) throw new Error("Venta nueva fuera del final del historial; requiere revisión.");
     const key = fingerprint(row);
     if (seen.has(key)) throw new Error(`Posible venta duplicada en fila ${row.row}; requiere revisión.`);
     seen.add(key);
