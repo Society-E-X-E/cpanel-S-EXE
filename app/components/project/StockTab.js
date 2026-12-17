@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StockInvestments from "./StockInvestments";
 import StockLedger from "./StockLedger";
+import { Field, ReasonDialog } from "./StockParts";
 
 const SECTIONS = [
   { key: "summary", label: "Resumen" },
@@ -16,21 +17,23 @@ const SECTIONS = [
   { key: "references", label: "Referencia" },
   { key: "history", label: "Historial" },
 ];
+const HIDDEN_KEY = "stock-hidden-sections";
+
+function downloadCsv(name, header, rows) {
+  const escape = (value) => `"${String(value ?? "").replace(/"/g, '""').replace(/^([=+\-@])/, "'$1")}"`;
+  const content = [header, ...rows].map((row) => row.map(escape).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([`\ufeff${content}`], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 const money = (value) => (value === null || value === undefined ? "Pendiente" : new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(value));
 const qty = (value) => (value === null || value === undefined ? "—" : new Intl.NumberFormat("es-CO", { maximumFractionDigits: 3 }).format(value));
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
 const emptyItem = { name: "", kind: "Producto", category: "", unit: "Unidad", price: "", initialCost: "", initialStock: "0", minStock: "", code: "" };
-
-function Field({ id, label, children, hint }) {
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      {children}
-      {hint && <p className="helper-text">{hint}</p>}
-    </div>
-  );
-}
 
 export default function StockTab({ projectId }) {
   const [section, setSection] = useState("summary");
@@ -47,6 +50,25 @@ export default function StockTab({ projectId }) {
   const [allowed, setAllowed] = useState(null);
   const [historySales, setHistorySales] = useState(null);
   const [historyError, setHistoryError] = useState("");
+  const [voidRequest, setVoidRequest] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [hidden, setHidden] = useState([]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(HIDDEN_KEY) || "[]");
+      if (Array.isArray(saved)) setHidden(saved.filter((key) => typeof key === "string"));
+    } catch {
+      setHidden([]);
+    }
+  }, []);
+
+  function toggleSection(key) {
+    const next = hidden.includes(key) ? hidden.filter((item) => item !== key) : [...hidden, key];
+    setHidden(next);
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(next));
+    if (section === key) setSection("summary");
+  }
 
   const reload = useCallback(async (target = month) => {
     const response = await fetch(`/api/admin/project-stock?projectId=${encodeURIComponent(projectId)}&month=${target}`);
@@ -143,10 +165,13 @@ export default function StockTab({ projectId }) {
     if (saved) setAdjust((previous) => ({ ...previous, quantity: "", reason: "" }));
   }
 
-  async function voidMovement(action, key, id, label) {
-    const reason = window.prompt(`Motivo para anular ${label}:`);
-    if (!reason || !reason.trim()) return;
-    await submit({ action, [key]: id, reason }, "Movimiento anulado.");
+  function voidMovement(action, key, id, label) {
+    setVoidRequest({ action, key, id, label });
+  }
+
+  async function confirmVoid(reason) {
+    const done = await submit({ action: voidRequest.action, [voidRequest.key]: voidRequest.id, reason }, "Movimiento anulado.");
+    if (done) setVoidRequest(null);
   }
 
   async function saveAccess() {
@@ -164,15 +189,67 @@ export default function StockTab({ projectId }) {
   return (
     <div className="project-workspace stock-workspace">
       <section className="panel-card project-section">
-        <div className="project-section-heading"><div><span className="eyebrow">GDA · Papelería</span><h2>Sistema de stock</h2></div>{monthPicker}</div>
+        <div className="project-section-heading"><div><span className="eyebrow">GDA · Papelería</span><h2>Sistema de stock</h2></div>
+          <div className="stock-toolbar">
+            {monthPicker}
+            <button type="button" className={`stock-gear${section === "settings" ? " active" : ""}`} aria-label="Configuración del stock" aria-pressed={section === "settings"} onClick={() => setSection(section === "settings" ? "summary" : "settings")}>⚙ Configuración</button>
+          </div>
+        </div>
         {error && <p className="form-message project-error" role="alert">{error}</p>}
         {data.summary.cashError && <p className="form-message project-error" role="alert">{data.summary.cashError}</p>}
         {notice && <p className="form-message project-error" role="status">{notice}</p>}
         <nav className="stock-sections" aria-label="Secciones del stock">
-          {SECTIONS.map((item) => (
+          {SECTIONS.filter((item) => !hidden.includes(item.key)).map((item) => (
             <button key={item.key} type="button" className={`stock-section${section === item.key ? " active" : ""}`} aria-pressed={section === item.key} onClick={() => setSection(item.key)}>{item.label}</button>
           ))}
         </nav>
+        <ReasonDialog request={voidRequest} busy={busy} onCancel={() => setVoidRequest(null)} onConfirm={confirmVoid} />
+
+        {section === "settings" && (
+          <>
+            <h3 className="wa-subtitle">Pantallas visibles</h3>
+            <p className="helper-text">Oculta las secciones que no uses. Es una preferencia de este navegador; no borra datos.</p>
+            <div className="wa-list">
+              {SECTIONS.filter((item) => item.key !== "summary").map((item) => (
+                <label className="wa-item" key={item.key}>
+                  <input type="checkbox" checked={!hidden.includes(item.key)} onChange={() => toggleSection(item.key)} />
+                  <span>{item.label}</span>
+                </label>
+              ))}
+            </div>
+            <h3 className="wa-subtitle">Exportar datos</h3>
+            <div className="project-actions">
+              <button type="button" className="button-secondary" onClick={() => downloadCsv(`catalogo-${month}.csv`, ["Código", "Artículo", "Tipo", "Categoría", "Precio", "Stock", "Mínimo", "Costo promedio", "Valor", "Estado"],
+                data.items.map((item) => [item.code, item.name, item.kind, item.category, item.price, item.stock, item.min_stock, item.avg_cost, item.inventory_value, item.status]))}>Catálogo (CSV)</button>
+              <button type="button" className="button-secondary" onClick={() => downloadCsv(`ventas-${month}.csv`, ["Fecha", "Artículo", "Cantidad", "Precio", "Descuento", "Total", "Medio", "Nota", "Anulada"],
+                data.sales.map((row) => [row.sold_at, row.item_name, row.quantity, row.unit_price, row.discount, row.total, row.payment_method, row.note, row.voided_at ? row.void_reason : ""]))}>Ventas del mes (CSV)</button>
+              <button type="button" className="button-secondary" onClick={() => downloadCsv(`compras-${month}.csv`, ["Fecha", "Producto", "Cantidad", "Costo total", "Proveedor", "Medio", "Factura"],
+                data.purchases.map((row) => [row.purchased_at, row.item_name, row.quantity, row.total_cost, row.supplier, row.payment_method, row.invoice]))}>Compras del mes (CSV)</button>
+            </div>
+            <h3 className="wa-subtitle">Caja y límites</h3>
+            <p className="helper-text">La base y el tope de efectivo se configuran en la pantalla Caja (solo Owner). El stock mínimo se define por artículo en el Catálogo.</p>
+            <button type="button" className="button-secondary" onClick={() => setSection("cash")}>Ir a Caja</button>
+            {data.isOwner && data.members && (
+              <>
+                <h3 className="wa-subtitle">Quién puede usar el stock</h3>
+                <p className="helper-text">Solo estas personas (y el Owner) ven este módulo. Deben ser miembros del proyecto.</p>
+                <div className="wa-list">
+                  {data.members.map((member) => {
+                    const current = allowed ?? data.members.filter((item) => item.allowed).map((item) => item.id);
+                    const checked = current.includes(member.id);
+                    return (
+                      <label className="wa-item" key={member.id}>
+                        <input type="checkbox" checked={checked} onChange={() => setAllowed(checked ? current.filter((id) => id !== member.id) : [...current, member.id])} />
+                        <span>{member.username} · {member.role}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {allowed && <button className="button-primary" type="button" disabled={busy} onClick={saveAccess}>Guardar acceso</button>}
+              </>
+            )}
+          </>
+        )}
 
         {section === "summary" && (
           <>
@@ -181,6 +258,8 @@ export default function StockTab({ projectId }) {
               <div className="stock-card"><span>Dinero en efectivo</span><strong>{money(summary.cash?.cash)}</strong><small>Según movimientos de caja</small></div>
               <div className="stock-card"><span>Dinero total</span><strong>{money(summary.cash?.total)}</strong><small>Todos los medios de pago</small></div>
               <div className="stock-card"><span>Ventas del mes</span><strong>{money(summary.sales)}</strong><small>{summary.salesCount} registros</small></div>
+              <div className="stock-card"><span>Gastos del mes</span><strong>{money(summary.expenses.month)}</strong><small>Año: {money(summary.expenses.year)}</small></div>
+              <div className="stock-card"><span>Utilidad neta del mes</span><strong>{money(summary.netProfit)}</strong><small>Utilidad bruta − gastos</small></div>
               <div className="stock-card"><span>Productos / servicios</span><strong>{money(summary.products)}</strong><small>Servicios: {money(summary.services)}</small></div>
               <div className="stock-card"><span>Costo de lo vendido</span><strong>{money(summary.cost)}</strong><small>Utilidad bruta: {money(summary.profit)}</small></div>
               <div className="stock-card"><span>Compras del mes</span><strong>{money(summary.purchases)}</strong><small>Informativo</small></div>
@@ -198,7 +277,7 @@ export default function StockTab({ projectId }) {
             <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Mes</th><th>Ventas</th><th>Costo</th><th>Utilidad bruta</th><th>Compras</th></tr></thead>
               <tbody>{summary.yearly.map((row) => <tr key={row.month} className={row.month === month ? "is-current" : ""}><td>{row.label}</td><td>{money(row.sales)}</td><td>{money(row.cost)}</td><td>{money(row.profit)}</td><td>{money(row.purchases)}</td></tr>)}
                 <tr className="stock-total"><td>Total año</td><td>{money(summary.yearTotals.sales)}</td><td /><td>{money(summary.yearTotals.profit)}</td><td>{money(summary.yearTotals.purchases)}</td></tr></tbody></table></div>
-            <p className="helper-text">La utilidad es bruta (ventas operativas − costo de lo vendido); no incluye gastos ni abonos.</p>
+            <p className="helper-text">La utilidad bruta es ventas operativas − costo de lo vendido; la utilidad neta resta además los gastos del mes. No incluye abonos.</p>
           </>
         )}
 
@@ -301,7 +380,7 @@ export default function StockTab({ projectId }) {
 
         {section === "investments" && <StockInvestments projectId={projectId} />}
 
-        {["agreements", "expenses", "cash", "references"].includes(section) && <StockLedger key={section} projectId={projectId} section={section} month={month} isOwner={data.isOwner} />}
+        {["agreements", "expenses", "cash", "references"].includes(section) && <StockLedger key={section} projectId={projectId} section={section} month={month} isOwner={data.isOwner} items={data.items} paymentMethods={data.paymentMethods} onChanged={() => reload().catch((failure) => setError(failure.message))} />}
 
         {section === "history" && (
           <>
@@ -322,25 +401,6 @@ export default function StockTab({ projectId }) {
             <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead>
               <tbody>{data.audit.map((row) => <tr key={row.id}><td>{new Date(row.created_at).toLocaleString("es-CO", { timeZone: "America/Bogota" })}</td><td>{row.user_name || "Sistema"}</td><td>{row.action} · {row.entity}</td><td><small>{JSON.stringify(row.detail)}</small></td></tr>)}</tbody></table></div>
             {!data.audit.length && <p className="empty-state">Aún no hay actividad registrada.</p>}
-            {data.isOwner && data.members && (
-              <>
-                <h3 className="wa-subtitle">Quién puede usar el stock</h3>
-                <p className="helper-text">Solo estas personas (y el Owner) ven este módulo. Deben ser miembros del proyecto.</p>
-                <div className="wa-list">
-                  {data.members.map((member) => {
-                    const current = allowed ?? data.members.filter((item) => item.allowed).map((item) => item.id);
-                    const checked = current.includes(member.id);
-                    return (
-                      <label className="wa-item" key={member.id}>
-                        <input type="checkbox" checked={checked} onChange={() => setAllowed(checked ? current.filter((id) => id !== member.id) : [...current, member.id])} />
-                        <span>{member.username} · {member.role}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                {allowed && <button className="button-primary" type="button" disabled={busy} onClick={saveAccess}>Guardar acceso</button>}
-              </>
-            )}
           </>
         )}
       </section>

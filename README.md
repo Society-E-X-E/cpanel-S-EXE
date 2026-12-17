@@ -19,6 +19,10 @@ Este repositorio es propietario. Consulta [LICENSE](./LICENSE). Los componentes 
 
 La configuración de Amazon SES, verificación de correo y recuperación de contraseña está documentada en [docs/password-recovery.md](./docs/password-recovery.md).
 
+## Operación del stock (GDA)
+
+El panel opera sin el Sheet: además de catálogo, ventas y compras, permite registrar gastos, acuerdos y abonos, movimientos de caja, traslados a Nequi (retiro y confirmación), cierres de caja y anulaciones con motivo (`pages/api/admin/project-stock-finance.js`). Cada acción queda en `stock_audit`. El engranaje «Configuración» permite ocultar pantallas (preferencia del navegador), exportar CSV y, para el Owner, administrar el acceso; la base y el tope de efectivo se editan en Caja (solo Owner). No requiere migraciones nuevas.
+
 ## Histórico de GDA
 
 La sección Referencia muestra los valores del corte importado de Sheets por hoja, fila y columna. El archivo Excel original también se conserva en la base de datos; sus fórmulas no se ejecutan en esta vista. La importación histórica no crea ventas, compras ni otros movimientos operativos.

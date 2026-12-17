@@ -81,6 +81,12 @@ export default async function handler(req, res) {
     const items = computeItems(data.items, data.purchases, data.sales, data.adjustments);
     const sales = computeSales(data.sales, items);
     const summary = summarize(items, sales, data.purchases, month);
+    const expenseTotals = await db.query(`SELECT
+        COALESCE(sum(amount) FILTER (WHERE to_char(spent_at, 'YYYY-MM') = $2), 0)::float8 AS month,
+        COALESCE(sum(amount) FILTER (WHERE to_char(spent_at, 'YYYY') = $3), 0)::float8 AS year
+      FROM stock_expenses WHERE project_id = $1 AND voided_at IS NULL`, [projectId, month, month.slice(0, 4)]);
+    summary.expenses = expenseTotals.rows[0] || { month: 0, year: 0 };
+    summary.netProfit = summary.profit === null ? null : Math.round((summary.profit - summary.expenses.month) * 100) / 100;
     const [cashSettings, cashFlows] = await Promise.all([
       db.query(cash.CASH_SETTINGS_QUERY, [projectId]),
       db.query(cash.CASH_FLOWS_QUERY, [projectId]),
