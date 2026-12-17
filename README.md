@@ -39,6 +39,8 @@ Para un corte guardado, `node scripts/import-gda-snapshot-sales.cjs` ensaya la i
 
 La compra de carpetas del 14/12/2026 y el conteo físico confirmado de 33 unidades se incorporaron en Preview con `scripts/import-gda-confirmed-purchase.cjs`. Es una importación puntual: valida el corte y los movimientos previos, y conserva en auditoría el ajuste de conciliación. El corte de Sheets indicaba 41 unidades; la diferencia sigue pendiente de revisión.
 
+Conciliación del corte `7358690f` (17/12/2026) en Preview: `scripts/import-gda-physical-count.cjs` registra conteos físicos, `scripts/import-gda-snapshot-delta.cjs` agrega la compra de USB, los acuerdos AB-011/AB-012, su abono y la recogida de efectivo 000004, y `scripts/reconcile-gda-preview-conciliation.cjs` alinea el espejo de ventas históricas (filas de acuerdos y celdas calculadas, sin tocar importes), fija USB en 1 y ganchos en 0, y normaliza las referencias de traslado a 6 dígitos. Todos ensayan por defecto y `--apply` confirma; son idempotentes y dejan auditoría. Las diferencias de stock frente al Sheet corresponden a conteos físicos.
+
 Las ventas automáticas se identifican por su código de acuerdo, incluso si se desplazan de fila; los cambios se notifican y no se sobrescriben. Una combinación inconsistente de código y medio de pago bloquea la importación. Si los movimientos de caja son inconsistentes, se mantienen visibles los registros, pero no se calculan saldos hasta resolver la conciliación.
 
 ## Campañas de WhatsApp
