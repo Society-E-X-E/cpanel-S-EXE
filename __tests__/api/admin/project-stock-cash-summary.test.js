@@ -31,6 +31,25 @@ test("incluye los saldos reales de efectivo y todos los medios en el resumen", a
   expect(res.body.summary.cash).toEqual({ cash: 20100, total: 20300 });
 });
 
+test("el resumen suma el historial de Sheets, los acuerdos una sola vez y el filtro de mes", async () => {
+  mockQuery.mockImplementation(async (sql) => {
+    if (sql.includes("SELECT p.id FROM projects")) return { rows: [{ id: 3 }] };
+    if (sql.includes("FROM stock_historical_sales")) return { rows: [
+      { origin: "sheet", source_row: 5, sold_at: "2026-11-10", item_name: "A", quantity: 1, unit_price: 1500, discount: 0, payment_method: "Nequi", source_cells: [null, "A", "1", "Producto", 1, 1500, null, 1500, "Nequi", null, null, null] },
+      { origin: "agreement", source_row: 9, sold_at: "2026-12-04", item_name: "B", quantity: 1, unit_price: 10000, discount: 0, payment_method: "Abonos", source_cells: [null, "B", "2", "Servicio", 1, 10000, null, 10000, "Abonos", null, 0, 10000] },
+    ] };
+    if (sql.includes("FROM stock_payments")) return { rows: [{ paid_at: "2026-12-07", amount: 4000 }] };
+    return { rows: [] };
+  });
+  const res = createMockRes();
+  await handler(createMockReq({ method: "GET", query: { projectId: 3, month: "2026-12" } }), res);
+  const { summary } = res.body;
+  expect(summary.sales).toBe(10000);
+  expect(summary.allTime.sales).toBe(11500);
+  expect(summary.allTime.profit).toBeNull();
+  expect(summary.yearTotals.collections).toBe(5500);
+});
+
 test("mantiene accesible el stock sin mostrar saldos cuando caja no está conciliada", async () => {
   mockQuery.mockImplementation(async (sql) => {
     if (sql.includes("SELECT p.id FROM projects")) return { rows: [{ id: 3 }] };

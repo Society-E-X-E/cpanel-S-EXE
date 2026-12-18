@@ -1,0 +1,6 @@
+{
+  "operation": "physical-count",
+  "date": "2026-12-17",
+  "reason": "Conteo físico confirmado 17/12/2026",
+  "counts": { "000010": 4, "000011": 33, "000012": 18, "000014": 87, "000016": 0 }
+}

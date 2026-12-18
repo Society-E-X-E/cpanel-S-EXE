@@ -6,7 +6,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const { Pool, neonConfig } = require("@neondatabase/serverless");
 const { reconcileInvestments } = require("./reconcile-gda-stock.cjs");
 
-const TEST_HOSTS = ["ep-curly-lab-bas530wo.c-8.eu-central-1.aws.neon.tech", "ep-curly-lab-bas530wo-pooler.c-8.eu-central-1.aws.neon.tech"];
+const { connectionString } = require("../lib/gda-preview.cjs");
 const isEmpty = (value) => value === null || value === undefined || value === "";
 const nonempty = (value) => typeof value === "string" && value.trim().length > 0;
 const cents = (value) => Math.round(value * 100);
@@ -80,16 +80,6 @@ function extractInvestment(data) {
   compareGroups(14, 18, "type", 19);
   compareGroups(24, 29, "investor", 30);
   return { investments, supplies };
-}
-
-function connectionString() {
-  const content = fs.readFileSync(path.join(__dirname, "..", ".env.gda-test.local"), "utf8");
-  const match = content.match(/^EXE_DATABASE_URL=(.*)$/m);
-  if (!match) throw new Error("Falta EXE_DATABASE_URL en .env.gda-test.local.");
-  const value = match[1].trim().replace(/^["']|["']$/g, "");
-  const url = new URL(value);
-  if (!TEST_HOSTS.includes(url.hostname) || url.pathname !== "/neondb") throw new Error("Conexión rechazada: no es la rama aislada de pruebas.");
-  return value;
 }
 
 async function readRows(client, projectId) {

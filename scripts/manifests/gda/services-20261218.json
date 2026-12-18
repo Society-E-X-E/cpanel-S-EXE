@@ -1,0 +1,13 @@
+{
+  "operation": "catalog-services",
+  "snapshot": {
+    "id": "9173d9d8-22bb-4b05-a11d-6323a6b7be5d",
+    "sha256": "089578c1448628c84f0581657fa33573499c312db54325eee6f994ccf1984757",
+    "sheet": "Catálogo"
+  },
+  "items": [
+    { "row": 94, "code": "SRV-72", "name": "Impresión papel fotográfico", "kind": "Servicio", "category": "Impresión y papelería", "unit": "Por página", "price": 2000 },
+    { "row": 95, "code": "SRV-73", "name": "Elaboración de certificado", "kind": "Servicio", "category": "Impresión y papelería", "unit": "Por documento", "price": 10000 },
+    { "row": 96, "code": "SRV-74", "name": "Informe - Contratista (Patinada)", "kind": "Servicio", "category": "Gestión documental y empresarial", "unit": "Por documento", "price": 200000 }
+  ]
+}

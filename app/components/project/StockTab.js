@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StockInvestments from "./StockInvestments";
 import StockLedger from "./StockLedger";
+import StockSummaryChart from "./StockSummaryChart";
 import { Field, ReasonDialog } from "./StockParts";
 
 const SECTIONS = [
@@ -253,15 +254,19 @@ export default function StockTab({ projectId }) {
 
         {section === "summary" && (
           <>
-            <p className="helper-text">Las ventas y utilidades de este resumen solo incluyen movimientos operativos; consulta las ventas importadas en Historial.</p>
+            {summary.excluded?.invalid > 0 && <p className="form-message project-error" role="alert">El resumen excluyó {summary.excluded.invalid} registros con fecha o monto inválido{summary.excluded.invalidSales.length ? ` (ventas: ${summary.excluded.invalidSales.join(", ")})` : ""}. Revisa los datos importados.</p>}
+            {summary.excluded?.future > 0 && <p className="helper-text">{summary.excluded.future} registros con fecha posterior a hoy no se incluyen en el resumen.</p>}
+            <p className="helper-text">Las ventas incluyen todo el historial importado de Sheets (directas y de acuerdos) y las ventas registradas aquí, sin duplicar: los abonos son cobros de acuerdos ya contados como venta. El mes elegido define las cifras del mes y el año del cuadro.</p>
             <div className="stock-cards">
               <div className="stock-card"><span>Dinero en efectivo</span><strong>{money(summary.cash?.cash)}</strong><small>Según movimientos de caja</small></div>
               <div className="stock-card"><span>Dinero total</span><strong>{money(summary.cash?.total)}</strong><small>Todos los medios de pago</small></div>
-              <div className="stock-card"><span>Ventas del mes</span><strong>{money(summary.sales)}</strong><small>{summary.salesCount} registros</small></div>
+              <div className="stock-card"><span>Ventas desde el inicio</span><strong>{money(summary.allTime.sales)}</strong><small>{summary.allTime.count} registros hasta {summary.allTime.to}</small></div>
+              <div className="stock-card"><span>Utilidad bruta desde el inicio</span><strong>{money(summary.allTime.profit)}</strong><small>{summary.allTime.unknownCostCount ? `Pendiente: ${summary.allTime.unknownCostCount} ventas sin costo (${money(summary.allTime.unknownCostSales)}). Costo conocido: ${money(summary.allTime.knownCost)}` : `Costo: ${money(summary.allTime.cost)}`}</small></div>
+              <div className="stock-card"><span>Ventas del mes</span><strong>{money(summary.sales)}</strong><small>{summary.salesCount} registros · Sheets {summary.sources.historicalSheet + summary.sources.historicalAgreement} · aquí {summary.sources.operational}</small></div>
               <div className="stock-card"><span>Gastos del mes</span><strong>{money(summary.expenses.month)}</strong><small>Año: {money(summary.expenses.year)}</small></div>
               <div className="stock-card"><span>Utilidad neta del mes</span><strong>{money(summary.netProfit)}</strong><small>Utilidad bruta − gastos</small></div>
-              <div className="stock-card"><span>Productos / servicios</span><strong>{money(summary.products)}</strong><small>Servicios: {money(summary.services)}</small></div>
-              <div className="stock-card"><span>Costo de lo vendido</span><strong>{money(summary.cost)}</strong><small>Utilidad bruta: {money(summary.profit)}</small></div>
+              <div className="stock-card"><span>Productos / servicios</span><strong>{money(summary.products)}</strong><small>Servicios: {money(summary.services)}{summary.unclassified ? ` · Sin clasificar: ${money(summary.unclassified)}` : ""}</small></div>
+                            <div className="stock-card"><span>Costo de lo vendido</span><strong>{money(summary.cost)}</strong><small>{summary.unknownCostCount ? `Pendiente: ${summary.unknownCostCount} ventas sin costo (${money(summary.unknownCostSales)}). Conocido: ${money(summary.knownCost)}` : `Utilidad bruta: ${money(summary.profit)}`}</small></div>
               <div className="stock-card"><span>Compras del mes</span><strong>{money(summary.purchases)}</strong><small>Informativo</small></div>
               <div className="stock-card"><span>Inventario a costo</span><strong>{money(summary.inventoryValue)}</strong><small>{summary.inventoryIncomplete ? "Incompleto: hay productos sin costo" : `${summary.productCount} productos`}</small></div>
               <div className="stock-card"><span>Agotados / por reponer</span><strong>{summary.soldOut} / {summary.reorder}</strong><small>Según stock mínimo</small></div>
@@ -273,11 +278,12 @@ export default function StockTab({ projectId }) {
               <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Producto</th><th>Stock</th><th>Mínimo</th><th>Estado</th></tr></thead>
                 <tbody>{summary.alerts.map((item) => <tr key={item.id}><td>{item.name}</td><td>{qty(item.stock)}</td><td>{qty(item.min_stock)}</td><td><span className={`stock-status stock-${item.status === "AGOTADO" ? "out" : "low"}`}>{item.status}</span></td></tr>)}</tbody></table></div>
             ) : <p className="empty-state">Sin alertas de stock.</p>}
-            <h3 className="wa-subtitle">Flujo mensual del año {month.slice(0, 4)}</h3>
-            <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Mes</th><th>Ventas</th><th>Costo</th><th>Utilidad bruta</th><th>Compras</th></tr></thead>
-              <tbody>{summary.yearly.map((row) => <tr key={row.month} className={row.month === month ? "is-current" : ""}><td>{row.label}</td><td>{money(row.sales)}</td><td>{money(row.cost)}</td><td>{money(row.profit)}</td><td>{money(row.purchases)}</td></tr>)}
-                <tr className="stock-total"><td>Total año</td><td>{money(summary.yearTotals.sales)}</td><td /><td>{money(summary.yearTotals.profit)}</td><td>{money(summary.yearTotals.purchases)}</td></tr></tbody></table></div>
-            <p className="helper-text">La utilidad bruta es ventas operativas − costo de lo vendido; la utilidad neta resta además los gastos del mes. No incluye abonos.</p>
+            <h3 className="wa-subtitle">Ventas, gastos y compras por mes · {month.slice(0, 4)}</h3>
+            <StockSummaryChart rows={summary.yearly} year={month.slice(0, 4)} />
+            <div className="stock-table-wrap"><table className="stock-table"><thead><tr><th>Mes</th><th>Ventas</th><th>Gastos</th><th>Compras</th><th>Flujo neto (calculado aquí)</th><th>Costo</th><th>Utilidad bruta</th></tr></thead>
+              <tbody>{summary.yearly.map((row) => <tr key={row.month} className={row.month === month ? "is-current" : ""}><td>{row.label}</td><td>{money(row.sales)}</td><td>{money(row.expenses)}</td><td>{money(row.purchases)}</td><td>{money(row.netFlow)}</td><td>{money(row.cost)}</td><td>{money(row.profit)}</td></tr>)}
+                <tr className="stock-total"><td>Total año</td><td>{money(summary.yearTotals.sales)}</td><td>{money(summary.yearTotals.expenses)}</td><td>{money(summary.yearTotals.purchases)}</td><td>{money(summary.yearTotals.netFlow)}</td><td /><td>{money(summary.yearTotals.profit)}</td></tr></tbody></table></div>
+            <p className="helper-text">Flujo neto = cobros − gastos − compras (cobros: ventas directas, ventas registradas aquí y abonos). La utilidad bruta es ventas − costo de lo vendido y queda “Pendiente” cuando alguna venta de producto no tiene costo registrado; no se estima. El costo de las ventas importadas viene de la fórmula de Sheets (cantidad × costo promedio vigente del catálogo), así que no es un costo histórico verificado{summary.sheetsCostCount ? `; ${summary.sheetsCostCount} ventas del mes lo usan` : ""}. La utilidad neta resta además los gastos del mes.</p>
           </>
         )}
 

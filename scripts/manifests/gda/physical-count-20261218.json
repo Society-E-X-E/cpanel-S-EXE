@@ -1,0 +1,15 @@
+{
+  "operation": "physical-count",
+  "date": "2026-12-18",
+  "reason": "Conteo físico confirmado 18/12/2026",
+  "counts": { "000001": 31, "000015": 92 },
+  "before": { "000001": 32, "000015": 95 },
+  "snapshot": {
+    "id": "9173d9d8-22bb-4b05-a11d-6323a6b7be5d",
+    "sha256": "089578c1448628c84f0581657fa33573499c312db54325eee6f994ccf1984757",
+    "sheet": "Catálogo",
+    "rows": [5, 19],
+    "codeColumn": 0,
+    "countColumn": 10
+  }
+}

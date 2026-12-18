@@ -24,8 +24,12 @@ const amount = (value) => (value === "" || value === null || value === undefined
 const validAmount = (value, { min = 0, max = 1e11 } = {}) => Number.isFinite(value) && value >= min && value <= max;
 const optionalAmount = (value, opts) => value === null || validAmount(value, opts);
 
+function today() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
+}
+
 function currentMonth() {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" }).slice(0, 7);
+  return today().slice(0, 7);
 }
 
 async function audit(projectId, userId, action, entity, entityId, detail = {}) {
@@ -44,7 +48,7 @@ async function loadAll(projectId) {
       FROM stock_items WHERE project_id = $1 ORDER BY code`, [projectId]),
     db.query(`SELECT s.id, s.item_id, to_char(s.sold_at, 'YYYY-MM-DD') AS sold_at, s.quantity::float8 AS quantity,
       s.unit_price::float8 AS unit_price, s.special_price, s.discount::float8 AS discount, s.payment_method, s.note,
-      s.created_at, s.voided_at, s.void_reason, u.username AS created_by_name
+      s.created_at, s.voided_at, s.void_reason, s.origin, u.username AS created_by_name
       FROM stock_sales s LEFT JOIN staff_users u ON u.id = s.created_by
       WHERE s.project_id = $1 ORDER BY s.sold_at DESC, s.created_at DESC`, [projectId]),
     db.query(`SELECT r.id, r.item_id, to_char(r.purchased_at, 'YYYY-MM-DD') AS purchased_at, r.quantity::float8 AS quantity,
@@ -78,13 +82,24 @@ export default async function handler(req, res) {
   if (req.method === "GET") {
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(req.query?.month || "") ? req.query.month : currentMonth();
     const data = await loadAll(projectId);
+    const [historical, payments, expenseRows] = await Promise.all([
+      db.query(`SELECT origin, source_row, to_char(sold_at, 'YYYY-MM-DD') AS sold_at, item_name, quantity::float8 AS quantity,
+        unit_price::float8 AS unit_price, discount::float8 AS discount, payment_method, source_cells
+        FROM stock_historical_sales WHERE project_id = $1`, [projectId]),
+      db.query(`SELECT to_char(paid_at, 'YYYY-MM-DD') AS paid_at, amount::float8 AS amount
+        FROM stock_payments WHERE project_id = $1 AND voided_at IS NULL`, [projectId]),
+      db.query(`SELECT to_char(spent_at, 'YYYY-MM-DD') AS spent_at, amount::float8 AS amount
+        FROM stock_expenses WHERE project_id = $1 AND voided_at IS NULL`, [projectId]),
+    ]);
     const items = computeItems(data.items, data.purchases, data.sales, data.adjustments);
     const sales = computeSales(data.sales, items);
-    const summary = summarize(items, sales, data.purchases, month);
+    const summary = summarize(items, sales, data.purchases, month, {
+      historical: historical.rows, payments: payments.rows, expenses: expenseRows.rows, today: today(),
+    });
     const expenseTotals = await db.query(`SELECT
         COALESCE(sum(amount) FILTER (WHERE to_char(spent_at, 'YYYY-MM') = $2), 0)::float8 AS month,
         COALESCE(sum(amount) FILTER (WHERE to_char(spent_at, 'YYYY') = $3), 0)::float8 AS year
-      FROM stock_expenses WHERE project_id = $1 AND voided_at IS NULL`, [projectId, month, month.slice(0, 4)]);
+      FROM stock_expenses WHERE project_id = $1 AND voided_at IS NULL AND spent_at <= $4::date`, [projectId, month, month.slice(0, 4), today()]);
     summary.expenses = expenseTotals.rows[0] || { month: 0, year: 0 };
     summary.netProfit = summary.profit === null ? null : Math.round((summary.profit - summary.expenses.month) * 100) / 100;
     const [cashSettings, cashFlows] = await Promise.all([

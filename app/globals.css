@@ -283,6 +283,16 @@ button { color: inherit; }
 .stock-table .is-void { opacity: .5; text-decoration: line-through; }
 .stock-table .stock-total td { font-weight: 700; color: var(--accent); }
 .stock-status { padding: .15rem .5rem; border-radius: .35rem; font-size: .72rem; }
+.stock-chart { margin: 0 0 1rem; padding: .75rem; border: 1px solid var(--border); border-radius: .65rem; }
+.stock-chart svg { display: block; width: 100%; height: auto; }
+.stock-chart-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin: 0 0 .5rem; padding: 0; list-style: none; color: var(--muted); font-size: .78rem; }
+.stock-chart-swatch { display: inline-block; width: .7rem; height: .7rem; margin-right: .35rem; border-radius: .15rem; }
+.stock-chart-title { margin-bottom: .5rem; color: var(--text); font-weight: 600; font-size: .9rem; }
+.stock-chart-sales { fill: #4285f4; background: #4285f4; }
+.stock-chart-expenses { fill: #ea4335; background: #ea4335; }
+.stock-chart-purchases { fill: #34a853; background: #34a853; }
+.stock-chart-grid { stroke: var(--border); stroke-width: 1; }
+.stock-chart-axis { fill: var(--muted); font-size: 11px; }
 .stock-status.stock-ok { background: rgba(100, 232, 224, .12); color: var(--accent); }
 .stock-status.stock-low { background: rgba(255, 200, 100, .15); color: #ffc864; }
 .stock-status.stock-out { background: rgba(255, 130, 130, .15); color: var(--danger); }
