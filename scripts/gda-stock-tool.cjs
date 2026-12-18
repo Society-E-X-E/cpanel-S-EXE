@@ -1,14 +1,16 @@
 // Herramienta general de Stock (GDA) para Preview: aplica manifiestos verificados en lugar de scripts por corte.
-// Uso: node scripts/gda-stock-tool.cjs <physical-count|catalog-minimums|catalog-services> <manifiesto> [--apply]
+// Uso: node scripts/gda-stock-tool.cjs <physical-count|catalog-minimums|catalog-services|catalog-products|closing-note> <manifiesto> [--apply]
 // <manifiesto> es un nombre de scripts/manifests/gda (con o sin .json) o una ruta a un JSON.
 // Ensaya y revierte por defecto; --apply confirma. Solo usa la rama aislada de Preview, nunca producción.
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { isDeepStrictEqual } = require("node:util");
+const cash = require("../lib/stock-cash.cjs");
 const { assertNoProductionRequest, withPreviewTransaction, loadVerifiedSnapshot, validateSnapshotRef } = require("../lib/gda-preview.cjs");
 
 const MANIFEST_DIR = path.join(__dirname, "manifests", "gda");
-const OPERATIONS = ["physical-count", "catalog-minimums", "catalog-services"];
+const OPERATIONS = ["physical-count", "catalog-minimums", "catalog-services", "catalog-products", "closing-note"];
 const USAGE = `Uso: node scripts/gda-stock-tool.cjs <${OPERATIONS.join("|")}> <manifiesto> [--apply]`;
 
 const cell = (values, column) => values?.[column]?.effectiveValue;
@@ -42,6 +44,7 @@ const sameKeys = (a, b) => JSON.stringify(Object.keys(a).sort()) === JSON.string
 function validateCountManifest(m) {
   const quantities = (object) => object && typeof object === "object" && !Array.isArray(object) && Object.keys(object).length > 0 &&
     Object.entries(object).every(([code, value]) => isCode(code) && isQuantity(value));
+  if (m.auditKey !== undefined && !isText(m.auditKey)) throw new Error("Manifiesto de conteo inválido: auditKey no válido.");
   if (!isDate(m.date) || !isText(m.reason) || !quantities(m.counts)) throw new Error("Manifiesto de conteo inválido: fecha, motivo o cantidades no válidos.");
   if (m.before !== undefined && (!quantities(m.before) || !sameKeys(m.before, m.counts))) {
     throw new Error("Manifiesto de conteo inválido: before debe cubrir los mismos artículos con cantidades válidas.");
@@ -57,8 +60,13 @@ function validateCountManifest(m) {
   }
 }
 
+// Clave de idempotencia de una importación de catálogo: por defecto el corte (compatible con lo ya auditado);
+// auditKey distingue manifiestos distintos del mismo corte.
+const catalogAuditKey = (m) => m.auditKey ?? m.snapshot.id;
+
 function validateCatalogManifest(m, check) {
   validateSnapshotRef(m.snapshot);
+  if (m.auditKey !== undefined && (!isText(m.auditKey) || m.auditKey === m.snapshot.id)) throw new Error("Manifiesto inválido: auditKey no válido.");
   if (!Array.isArray(m.items) || !m.items.length) throw new Error("Manifiesto inválido: faltan elementos.");
   const codes = new Set();
   let previousRow = 0;
@@ -74,8 +82,33 @@ function validateCatalogManifest(m, check) {
 
 
 
+const isMoney = (value) => Number.isFinite(value) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+const closingFigures = (f) => f && typeof f === "object" && [f.counted, f.expected, f.difference].every(isMoney) && isText(f.result) &&
+  Math.round((f.counted - f.expected) * 100) === Math.round(f.difference * 100);
+
+// La aclaración debe explicar exactamente la diferencia entre el esperado original y el recalculado por Sheets.
+function validateClosingNoteManifest(m) {
+  validateSnapshotRef(m.snapshot);
+  const c = m.closing;
+  if (!isText(m.auditKey) || m.auditKey === m.snapshot.id || !c || !Number.isInteger(c.row) || c.row < 1 || !isDate(c.date) ||
+      !closingFigures(c.original) || !closingFigures(c.sheet) || c.original.expected === c.sheet.expected) {
+    throw new Error("Manifiesto de aclaración inválido: clave, cierre o cifras no válidos.");
+  }
+  const facts = m.postClosing;
+  if (!Array.isArray(facts) || !facts.length || !facts.every((fact) => isText(fact?.concept) && isMoney(fact.amount) && fact.amount > 0) ||
+      Math.round(facts.reduce((sum, fact) => sum + fact.amount, 0) * 100) !== Math.round((c.sheet.expected - c.original.expected) * 100)) {
+    throw new Error("Manifiesto de aclaración inválido: los hechos posteriores no explican la diferencia del esperado.");
+  }
+  if (!m.confirmation || !isDate(m.confirmation.date) || !isText(m.confirmation.statement)) {
+    throw new Error("Manifiesto de aclaración inválido: falta la confirmación del usuario.");
+  }
+}
 const VALIDATORS = {
+  "closing-note": validateClosingNoteManifest,
   "physical-count": validateCountManifest,
+  "catalog-products": (m) => validateCatalogManifest(m, (item) => [item.name, item.kind, item.category, item.unit].every(isText) && item.kind === "Producto" &&
+    [item.price, item.initialCost].every((v) => Number.isFinite(v) && v > 0 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6) &&
+    isQuantity(item.initialStock) && isQuantity(item.minStock)),
   "catalog-minimums": (m) => validateCatalogManifest(m, (item) => isQuantity(item.before) && isQuantity(item.after) && item.before !== item.after),
   "catalog-services": (m) => validateCatalogManifest(m, (item) => [item.name, item.kind, item.category, item.unit].every(isText) &&
     Number.isFinite(item.price) && item.price > 0 && Math.abs(item.price * 100 - Math.round(item.price * 100)) < 1e-6),
@@ -115,6 +148,20 @@ function validateCountSource(rows, manifest) {
   }
 }
 
+function extractProducts(rows, items) {
+  if (!Array.isArray(rows) || rows.length !== items.length) throw new Error("Faltan filas del catálogo.");
+  const result = rows.map(({ row, values }) => {
+    if (!Array.isArray(values)) throw new Error("Fila de catálogo inválida.");
+    const text = (column) => cell(values, column)?.stringValue;
+    const number = (column) => cell(values, column)?.numberValue;
+    return { row, code: text(0), name: text(1), kind: text(2), category: text(3), unit: text(4), price: number(5), initialCost: number(6), initialStock: number(7), minStock: number(11) };
+  });
+  const expected = items.map(({ row, code, name, kind, category, unit, price, initialCost, initialStock, minStock }) =>
+    ({ row, code, name, kind, category, unit, price, initialCost, initialStock, minStock }));
+  if (JSON.stringify(result) !== JSON.stringify(expected)) throw new Error("Los productos del corte no coinciden con lo revisado.");
+  return result;
+}
+
 const STOCK_SQL = `SELECT i.id,i.code,(i.initial_stock
   + COALESCE((SELECT sum(quantity) FROM stock_purchases WHERE project_id=i.project_id AND item_id=i.id AND voided_at IS NULL AND NOT included_in_opening),0)
   - COALESCE((SELECT sum(quantity) FROM stock_sales WHERE project_id=i.project_id AND item_id=i.id AND voided_at IS NULL),0)
@@ -125,9 +172,10 @@ async function physicalCount(client, pid, m, apply) {
   const codes = Object.keys(m.counts);
   const strict = Boolean(m.before);
   const sourceSha256 = m.snapshot?.sha256;
+  const auditKey = m.auditKey ?? m.date; // permite varios conteos con la misma fecha
   if (m.snapshot) validateCountSource(await loadVerifiedSnapshot(client, pid, m.snapshot, m.snapshot.rows), m);
   const audit = await client.query(`SELECT detail FROM stock_audit WHERE project_id=$1 AND action='import'
-    AND entity='physical_count' AND entity_id=$2`, [pid, m.date]);
+    AND entity='physical_count' AND entity_id=$2`, [pid, auditKey]);
   if (audit.rowCount) {
     const detail = audit.rows[0].detail;
     if (strict) {
@@ -165,7 +213,7 @@ async function physicalCount(client, pid, m, apply) {
   }
   const detail = strict ? { sourceSha256, snapshotId: m.snapshot?.id, adjustments } : { plan };
   await client.query(`INSERT INTO stock_audit (project_id,action,entity,entity_id,detail)
-    VALUES ($1,'import','physical_count',$2,$3::jsonb)`, [pid, m.date, JSON.stringify(detail)]);
+    VALUES ($1,'import','physical_count',$2,$3::jsonb)`, [pid, auditKey, JSON.stringify(detail)]);
   console.log(JSON.stringify({ plan, applied: apply }));
   return {};
 }
@@ -212,16 +260,17 @@ async function catalogMinimums(client, pid, m, apply) {
 
 async function catalogServices(client, pid, m, apply) {
   const { snapshot } = m;
+  const auditKey = catalogAuditKey(m);
   const services = extractServices(await loadVerifiedSnapshot(client, pid, snapshot, m.items.map((item) => item.row)), m.items);
   const codes = services.map((item) => item.code);
   const existing = await client.query(`SELECT id,code,name,kind,category,unit,price::float8 AS price,
     initial_stock::float8 AS stock,initial_cost,min_stock,legacy_code,invoice_ref
     FROM stock_items WHERE project_id=$1 AND (code=ANY($2::text[]) OR name=ANY($3::text[]))`, [pid, codes, services.map((item) => item.name)]);
   const audit = await client.query(`SELECT detail FROM stock_audit WHERE project_id=$1 AND action='import'
-    AND entity='catalog_services' AND entity_id=$2`, [pid, snapshot.id]);
+    AND entity='catalog_services' AND entity_id=$2`, [pid, auditKey]);
   if (existing.rowCount || audit.rowCount) {
     if (existing.rowCount !== services.length || audit.rowCount !== 1 || audit.rows[0].detail.sourceSha256 !== snapshot.sha256) {
-      throw new Error("Los servicios ya existen de forma inconsistente.");
+      throw new Error("Los servicios ya existen de forma inconsistente (¿otro manifiesto del mismo corte sin auditKey propio?).");
     }
     for (const service of services) {
       const found = existing.rows.filter((row) => row.code === service.code);
@@ -247,14 +296,107 @@ async function catalogServices(client, pid, m, apply) {
     imported.push({ id, code: service.code, row: service.row });
   }
   await client.query(`INSERT INTO stock_audit (project_id,action,entity,entity_id,detail)
-    VALUES ($1,'import','catalog_services',$2,$3::jsonb)`, [pid, snapshot.id, JSON.stringify({ sourceSha256: snapshot.sha256, items: imported })]);
+    VALUES ($1,'import','catalog_services',$2,$3::jsonb)`, [pid, auditKey, JSON.stringify({ sourceSha256: snapshot.sha256, items: imported })]);
   console.log(JSON.stringify({ services: codes, applied: apply }));
   return {};
 }
 
+// Crea productos nuevos con los datos de apertura del catálogo; no mueve inventario (los conteos se registran con physical-count).
+async function catalogProducts(client, pid, m, apply) {
+  const { snapshot } = m;
+  const auditKey = catalogAuditKey(m);
+  const products = extractProducts(await loadVerifiedSnapshot(client, pid, snapshot, m.items.map((item) => item.row)), m.items);
+  const existing = await client.query(`SELECT id,code,name,kind,category,unit,price::float8 AS price,
+    initial_stock::float8 AS stock,initial_cost::float8 AS cost,min_stock::float8 AS minimum,legacy_code,invoice_ref
+    FROM stock_items WHERE project_id=$1 AND (code=ANY($2::text[]) OR name=ANY($3::text[]))`, [pid, products.map((p) => p.code), products.map((p) => p.name)]);
+  const audit = await client.query(`SELECT detail FROM stock_audit WHERE project_id=$1 AND action='import'
+    AND entity='catalog_products' AND entity_id=$2`, [pid, auditKey]);
+  if (existing.rowCount || audit.rowCount) {
+    if (existing.rowCount !== products.length || audit.rowCount !== 1 || audit.rows[0].detail.sourceSha256 !== snapshot.sha256) {
+      throw new Error("Los productos ya existen de forma inconsistente (¿otro manifiesto del mismo corte sin auditKey propio?).");
+    }
+    for (const product of products) {
+      const found = existing.rows.filter((row) => row.code === product.code);
+      const saved = audit.rows[0].detail.items?.find((row) => row.code === product.code);
+      const item = found[0];
+      if (found.length !== 1 || !saved || saved.id !== item.id || item.name !== product.name || item.kind !== product.kind ||
+          item.category !== product.category || item.unit !== product.unit || item.price !== product.price ||
+          item.stock !== product.initialStock || item.cost !== product.initialCost || item.minimum !== product.minStock ||
+          item.legacy_code !== "" || item.invoice_ref !== "") {
+        throw new Error("Un producto importado no coincide con el corte.");
+      }
+    }
+    console.log("Los productos ya coinciden con el corte; no se modificaron.");
+    return { noop: true };
+  }
+  const imported = [];
+  for (const product of products) {
+    const id = randomUUID();
+    await client.query(`INSERT INTO stock_items
+      (id,project_id,code,name,kind,category,unit,price,initial_stock,initial_cost,min_stock,legacy_code,invoice_ref)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'','')`,
+    [id, pid, product.code, product.name, product.kind, product.category, product.unit, product.price, product.initialStock, product.initialCost, product.minStock]);
+    imported.push({ id, code: product.code, row: product.row });
+  }
+  await client.query(`INSERT INTO stock_audit (project_id,action,entity,entity_id,detail)
+    VALUES ($1,'import','catalog_products',$2,$3::jsonb)`, [pid, auditKey, JSON.stringify({ sourceSha256: snapshot.sha256, items: imported })]);
+  console.log(JSON.stringify({ products: products.map((p) => p.code), applied: apply }));
+  return {};
+}
+
+const sheetDate = (serial) => (Number.isFinite(serial) ? new Date(Date.UTC(1899, 11, 30) + serial * 86400000).toISOString().slice(0, 10) : null);
+
+function validateClosingSource(rows, m) {
+  const { row, date, sheet } = m.closing;
+  const values = rows?.length === 1 && rows[0].row === row ? rows[0].values : null;
+  if (!Array.isArray(values)) throw new Error("El cierre del corte no se encontró en la fila revisada.");
+  const actual = { date: sheetDate(cell(values, 12)?.numberValue), counted: cell(values, 13)?.numberValue, expected: cell(values, 14)?.numberValue,
+    difference: cell(values, 15)?.numberValue, result: cell(values, 17)?.stringValue };
+  if (!isDeepStrictEqual(actual, { date, ...sheet })) throw new Error("El cierre del corte no coincide con lo revisado.");
+}
+
+async function cashBalances(client, pid) {
+  const settings = await client.query(cash.CASH_SETTINGS_QUERY, [pid]);
+  const flows = await client.query(cash.CASH_FLOWS_QUERY, [pid]);
+  return cash.computeCashBalances(settings.rows[0] || null, flows.rows);
+}
+
+// Registra una aclaración en stock_audit sobre un cierre existente; nunca modifica el cierre ni los movimientos de caja.
+async function closingNote(client, pid, m, apply) {
+  const { snapshot, closing: c } = m;
+  validateClosingSource(await loadVerifiedSnapshot(client, pid, snapshot, [c.row]), m);
+  const found = await client.query(`SELECT id,to_char(closed_at,'YYYY-MM-DD') AS date,counted_cash::float8 AS counted,expected_cash::float8 AS expected,
+    difference::float8 AS difference,result,source_row FROM stock_cash_closings WHERE project_id=$1 AND closed_at=$2::date`, [pid, c.date]);
+  const row = found.rows[0];
+  if (found.rowCount !== 1 || row.source_row !== c.row || !isDeepStrictEqual({ counted: row.counted, expected: row.expected, difference: row.difference, result: row.result }, c.original)) {
+    throw new Error("El cierre de Preview no coincide con los valores originales esperados; no se registró nada.");
+  }
+  const detail = { auditKey: m.auditKey, kind: "closing_clarification", snapshotId: snapshot.id, sourceSha256: snapshot.sha256, sheetRow: c.row,
+    closingDate: c.date, originalClosing: c.original, sheetRecalculation: c.sheet, postClosing: m.postClosing, confirmation: m.confirmation,
+    effect: "Aclaración informativa: el cierre y la caja originales no se modifican." };
+  const audit = await client.query(`SELECT detail FROM stock_audit WHERE project_id=$1 AND action='clarify'
+    AND entity='cash_closing' AND entity_id=$2 AND detail->>'auditKey'=$3`, [pid, row.id, m.auditKey]);
+  if (audit.rowCount) {
+    if (audit.rowCount !== 1 || !isDeepStrictEqual(audit.rows[0].detail, detail)) throw new Error("La aclaración ya existe con datos diferentes.");
+    console.log("La aclaración ya fue registrada; no se modificó.");
+    return { noop: true };
+  }
+  const before = JSON.stringify(await cashBalances(client, pid));
+  await client.query(`INSERT INTO stock_audit (project_id,action,entity,entity_id,detail)
+    VALUES ($1,'clarify','cash_closing',$2,$3::jsonb)`, [pid, row.id, JSON.stringify(detail)]);
+  const after = await client.query(`SELECT counted_cash::float8 AS counted,expected_cash::float8 AS expected,difference::float8 AS difference,result
+    FROM stock_cash_closings WHERE id=$1`, [row.id]);
+  if (!isDeepStrictEqual(after.rows[0], c.original) || JSON.stringify(await cashBalances(client, pid)) !== before) {
+    throw new Error("El cierre o la caja cambiaron durante la aclaración; transacción cancelada.");
+  }
+  console.log(JSON.stringify({ closing: row.id, date: c.date, clarified: true, applied: apply }));
+  return {};
+}
 const RUNNERS = {
+  "closing-note": { run: closingNote, tables: ["stock_cash_closings", "stock_google_snapshots", "stock_audit"] },
   "physical-count": { run: physicalCount, tables: ["stock_items", "stock_sales", "stock_purchases", "stock_adjustments", "stock_google_snapshots", "stock_audit"] },
   "catalog-minimums": { run: catalogMinimums, tables: ["stock_items", "stock_google_snapshots", "stock_audit"] },
+  "catalog-products": { run: catalogProducts, tables: ["stock_items", "stock_google_snapshots", "stock_audit"] },
   "catalog-services": { run: catalogServices, tables: ["stock_items", "stock_google_snapshots", "stock_audit"] },
 };
 
@@ -274,4 +416,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch((error) => { console.error(error.message); process.exitCode = 1; });
-module.exports = { parseArgs, loadManifest, validateManifest: (operation, manifest) => VALIDATORS[operation](manifest), planCountAdjustments, validateMinimumsSource, extractServices, validateCountSource };
+module.exports = { validateClosingSource, closingNote, catalogAuditKey, catalogProducts, parseArgs, loadManifest, validateManifest: (operation, manifest) => VALIDATORS[operation](manifest), planCountAdjustments, validateMinimumsSource, extractServices, extractProducts, validateCountSource };

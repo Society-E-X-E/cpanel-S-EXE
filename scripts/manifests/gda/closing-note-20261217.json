@@ -1,0 +1,24 @@
+{
+  "operation": "closing-note",
+  "auditKey": "closing-note-20261217-caja-fila-33",
+  "snapshot": {
+    "id": "733f102f-e674-44f2-99be-1d89d5c86ca0",
+    "sha256": "58d32f2a0c9f67ff7fc9748a755d288a528f04f3f8de5e0d0ab1ef148a945a53",
+    "sheet": "Caja",
+    "rows": [33]
+  },
+  "closing": {
+    "row": 33,
+    "date": "2026-12-17",
+    "original": { "counted": 15400, "expected": 15400, "difference": 0, "result": "Cuadrado" },
+    "sheet": { "counted": 15400, "expected": 65400, "difference": -50000, "result": "Falta efectivo" }
+  },
+  "postClosing": [
+    { "concept": "Ventas en efectivo posteriores al conteo y cierre del 17/12/2026", "amount": 23000 },
+    { "concept": "Ingreso por cambio posterior al conteo y cierre del 17/12/2026", "amount": 27000 }
+  ],
+  "confirmation": {
+    "date": "2026-12-18",
+    "statement": "El usuario confirmó que estas ventas e ingreso ocurrieron después del conteo y cierre de $15.400; el esperado del dashboard no debe reescribirse para igualar el recálculo retrospectivo de Sheets ($65.400)."
+  }
+}

@@ -1,7 +1,8 @@
 // Importa ventas históricas nuevas del último corte de Google solo a la base aislada.
-// Uso: node scripts/import-gda-snapshot-sales.cjs [--apply]
+// Uso: node scripts/import-gda-snapshot-sales.cjs [--snapshot <id> --sha256 <huella>] [--expect-count <n> --expect-total <importe>] [--apply]
+// --apply exige --snapshot y --sha256: solo se confirma si el último corte es exactamente el revisado.
 const { Pool, neonConfig } = require("@neondatabase/serverless");
-const { connectionString } = require("./import-gda-investments.cjs");
+const { connectionString, assertNoProductionRequest } = require("../lib/gda-preview.cjs");
 const sales = require("../lib/gda-sheets-sales.cjs");
 
 function readSalesSheet(book) {
@@ -86,6 +87,39 @@ function planSnapshotSales(existing, book) {
   return plan;
 }
 
+const USAGE = "Uso: node scripts/import-gda-snapshot-sales.cjs [--snapshot <id> --sha256 <huella>] [--expect-count <n> --expect-total <importe>] [--apply]";
+
+function parseArgs(argv) {
+  assertNoProductionRequest(argv);
+  const options = { apply: false };
+  const valued = { "--snapshot": "snapshot", "--sha256": "sha256", "--expect-count": "expectCount", "--expect-total": "expectTotal" };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--apply") { options.apply = true; continue; }
+    const key = valued[arg];
+    if (!key || options[key] !== undefined || argv[index + 1] === undefined || argv[index + 1].startsWith("--")) throw new Error(USAGE);
+    options[key] = argv[index += 1];
+  }
+  if ((options.snapshot === undefined) !== (options.sha256 === undefined)) throw new Error(USAGE);
+  if (options.apply && options.snapshot === undefined) throw new Error("--apply exige --snapshot y --sha256 del corte revisado.");
+  if (options.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(options.sha256)) throw new Error("Huella SHA-256 inválida.");
+  for (const key of ["expectCount", "expectTotal"]) {
+    if (options[key] !== undefined && !/^\d+(\.\d+)?$/.test(options[key])) throw new Error(USAGE);
+  }
+  return options;
+}
+
+// Verifica que el plan coincida con lo revisado antes de escribir.
+function assertExpectations(plan, options) {
+  if (options.expectCount !== undefined && plan.append.length !== Number(options.expectCount)) {
+    throw new Error(`Se esperaban ${options.expectCount} ventas nuevas y el plan tiene ${plan.append.length}; no se importó nada.`);
+  }
+  if (options.expectTotal !== undefined) {
+    const total = plan.append.reduce((sum, row) => sum + row.quantity * row.unitPrice - (row.discount || 0), 0);
+    if (Math.abs(total - Number(options.expectTotal)) > 0.005) throw new Error(`Se esperaba un total de ${options.expectTotal} y el plan suma ${total}; no se importó nada.`);
+  }
+}
+
 async function readHistory(client, projectId) {
   const result = await client.query(`SELECT origin, source_row AS row, to_char(sold_at,'YYYY-MM-DD') AS date,
     item_name AS item, quantity::float8 AS quantity, unit_price::float8 AS "unitPrice",
@@ -95,9 +129,8 @@ async function readHistory(client, projectId) {
 }
 
 async function main() {
-  const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length && args[0] !== "--apply")) throw new Error("Uso: node scripts/import-gda-snapshot-sales.cjs [--apply]");
-  const apply = args[0] === "--apply";
+  const options = parseArgs(process.argv.slice(2));
+  const apply = options.apply;
   neonConfig.webSocketConstructor = require("ws");
   const pool = new Pool({ connectionString: connectionString(), max: 1 });
   let client;
@@ -116,10 +149,14 @@ async function main() {
       WHERE project_id=$1 ORDER BY captured_at DESC, id DESC LIMIT 1`, [projectId]);
     if (result.rows.length !== 1) throw new Error("No existe un corte de Google.");
     const snapshot = result.rows[0];
+    if (options.snapshot !== undefined && (snapshot.id !== options.snapshot || snapshot.source_sha256 !== options.sha256)) {
+      throw new Error("El último corte no es el revisado; no se importó nada.");
+    }
     if (snapshot.computed !== snapshot.source_sha256) throw new Error("La huella del corte no coincide.");
     const book = { sheets: snapshot.sheets };
     const before = await readHistory(client, projectId);
     const plan = planSnapshotSales(before, book);
+    assertExpectations(plan, options);
     if (plan.append.length) {
       await client.query(`INSERT INTO stock_historical_sales
         (project_id, origin, source_row, sold_at, item_name, quantity, unit_price, discount, payment_method, note, source_cells)
@@ -156,4 +193,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((error) => { console.error(error.message); process.exitCode = 1; });
-module.exports = { readSalesSheet, planSnapshotSales };
+module.exports = { readSalesSheet, planSnapshotSales, parseArgs, assertExpectations };

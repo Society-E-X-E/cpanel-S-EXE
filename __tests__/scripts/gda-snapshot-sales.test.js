@@ -1,4 +1,4 @@
-const { readSalesSheet, planSnapshotSales } = require("../../scripts/import-gda-snapshot-sales.cjs");
+const { readSalesSheet, planSnapshotSales, parseArgs, assertExpectations } = require("../../scripts/import-gda-snapshot-sales.cjs");
 const { buildHistoricalSales } = require("../../lib/gda-sheets-sales.cjs");
 
 function cell(value, formula = false) {
@@ -103,4 +103,22 @@ test("no agrega ventas nuevamente después de importar", () => {
   const repeated = planSnapshotSales([...existing, ...first.append], book);
   expect(repeated.append).toHaveLength(0);
   expect(repeated.changed).toEqual(first.changed);
+});
+
+const SHA = "a".repeat(64);
+
+test("aplicar exige id y huella del corte revisado y rechaza producción", () => {
+  expect(() => parseArgs(["--apply"])).toThrow("exige --snapshot");
+  expect(() => parseArgs(["--snapshot", "x"])).toThrow("Uso");
+  expect(() => parseArgs(["--snapshot", "x", "--sha256", "zz"])).toThrow("SHA-256");
+  expect(() => parseArgs(["--production"])).toThrow("protegida");
+  expect(parseArgs(["--snapshot", "x", "--sha256", SHA, "--expect-count", "5", "--apply"]))
+    .toMatchObject({ apply: true, snapshot: "x", sha256: SHA, expectCount: "5" });
+});
+
+test("bloquea planes que no coinciden con la cantidad o el total revisados", () => {
+  const plan = { append: [{ quantity: 2, unitPrice: 500, discount: 0 }, { quantity: 1, unitPrice: 10000, discount: null }] };
+  expect(() => assertExpectations(plan, { expectCount: "2", expectTotal: "11000" })).not.toThrow();
+  expect(() => assertExpectations(plan, { expectCount: "3" })).toThrow("Se esperaban 3");
+  expect(() => assertExpectations(plan, { expectTotal: "11001" })).toThrow("total");
 });

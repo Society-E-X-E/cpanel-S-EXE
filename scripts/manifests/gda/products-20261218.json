@@ -1,0 +1,11 @@
+{
+  "operation": "catalog-products",
+  "snapshot": {
+    "id": "6934d4ef-2a3c-49ed-a29b-ed2b8c9859b1",
+    "sha256": "24964cfc397aba3c767bfdcd18d8b86fadc4a6fa6686d6e336181bc2b8c72ad6",
+    "sheet": "Catálogo"
+  },
+  "items": [
+    { "row": 97, "code": "000018", "name": "Hoja blanca (Unidad)", "kind": "Producto", "category": "Impresión y papelería", "unit": "Por página", "price": 200, "initialCost": 40, "initialStock": 500, "minStock": 50 }
+  ]
+}

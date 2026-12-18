@@ -1,0 +1,16 @@
+{
+  "operation": "physical-count",
+  "date": "2026-12-18",
+  "auditKey": "2026-12-18:000018",
+  "reason": "Conteo físico confirmado 18/12/2026: 000018 Hoja blanca (Unidad) = 490; apertura 500 menos venta histórica fila 440 de 10 unidades",
+  "counts": { "000018": 490 },
+  "before": { "000018": 500 },
+  "snapshot": {
+    "id": "6934d4ef-2a3c-49ed-a29b-ed2b8c9859b1",
+    "sha256": "24964cfc397aba3c767bfdcd18d8b86fadc4a6fa6686d6e336181bc2b8c72ad6",
+    "sheet": "Catálogo",
+    "rows": [97],
+    "codeColumn": 0,
+    "countColumn": 10
+  }
+}
