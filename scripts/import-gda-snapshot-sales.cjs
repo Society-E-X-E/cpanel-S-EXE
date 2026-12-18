@@ -1,6 +1,5 @@
 // Importa ventas históricas nuevas del último corte de Google solo a la base aislada.
 // Uso: node scripts/import-gda-snapshot-sales.cjs [--apply]
-const { createHash } = require("node:crypto");
 const { Pool, neonConfig } = require("@neondatabase/serverless");
 const { connectionString } = require("./import-gda-investments.cjs");
 const sales = require("../lib/gda-sheets-sales.cjs");
@@ -110,12 +109,15 @@ async function main() {
     const project = await client.query("SELECT id FROM projects WHERE system_key='gda-stationery'");
     if (project.rows.length !== 1) throw new Error("No se encontró un proyecto GDA único.");
     const projectId = project.rows[0].id;
-    const result = await client.query(`SELECT id, source_sha256, payload FROM stock_google_snapshots
+    const result = await client.query(`SELECT id, source_sha256, encode(sha256(payload),'hex') AS computed,
+      (SELECT jsonb_agg(sheet) FROM jsonb_array_elements(convert_from(payload,'UTF8')::jsonb->'sheets') sheet
+       WHERE sheet->'properties'->>'title' = 'Ventas') AS sheets
+      FROM stock_google_snapshots
       WHERE project_id=$1 ORDER BY captured_at DESC, id DESC LIMIT 1`, [projectId]);
     if (result.rows.length !== 1) throw new Error("No existe un corte de Google.");
     const snapshot = result.rows[0];
-    if (createHash("sha256").update(snapshot.payload).digest("hex") !== snapshot.source_sha256) throw new Error("La huella del corte no coincide.");
-    const book = JSON.parse(snapshot.payload.toString("utf8"));
+    if (snapshot.computed !== snapshot.source_sha256) throw new Error("La huella del corte no coincide.");
+    const book = { sheets: snapshot.sheets };
     const before = await readHistory(client, projectId);
     const plan = planSnapshotSales(before, book);
     if (plan.append.length) {
